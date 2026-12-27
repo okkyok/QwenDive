@@ -54,10 +54,25 @@ Run the same version of the gateway and the client. An older gateway does not pl
 | Background commands | Only `sw_vers`, `uname -m`, `df -h` and `uptime` |
 | Restart as administrator | Has no macOS equivalent, so the menu omits it |
 
+## Optional: run the model on the Mac
+
+Without a GPU server, the Mac can run the gateway and llama.cpp itself. You also need `requirements-server.txt`, `cryptography>=42`, an arm64 llama.cpp with vision support, and matching GGUF weights. Qwen4-35B-A3B with llama.cpp b13728 has been tested, at about 5–9 seconds per step on an M1 Max with 64 GB.
+
+```bash
+export QWENDIVE_LLAMA=/path/to/llama-server
+export QWENDIVE_MODEL=/path/to/model.gguf      # First shard if the weights are split
+export QWENDIVE_MMPROJ=/path/to/mmproj.gguf
+python -m client.qwendive_app --local
+```
+
+If these are set when you build the app, the runtime is copied into it and only the paths of the weights are recorded. The gateway and inference process listen on loopback only and stop when you quit. The model stays in memory while the client sleeps.
+
 ## Tests
 
 ```bash
 python -m unittest discover -s tests
+python -m client.qwendive_app --self-test    # Simulated screen, speech, mouse and keyboard
+python -m client.qwendive_app --model-test   # Also loads the local model
 ```
 
-The tests simulate the desktop. They do not cover a live microphone, a real desktop or system permissions.
+Both self-tests need `requirements-server.txt`, `cryptography` and the built-in Tingting Mandarin voice. They do not cover a live microphone, a real desktop or system permissions.

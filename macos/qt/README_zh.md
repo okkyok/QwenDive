@@ -54,10 +54,25 @@ python -m client.qwendive_app
 | 后台命令 | 只允许 `sw_vers`、`uname -m`、`df -h`、`uptime` |
 | 管理员重启 | macOS 没有对应机制，菜单中不显示 |
 
+## 可选：在本机运行模型
+
+不想另备 GPU 服务器时，可以在 Mac 上运行网关和 llama.cpp。另需 `requirements-server.txt`、`cryptography>=42`、支持视觉输入的 arm64 llama.cpp，以及匹配的 GGUF 权重。目前验证过 Qwen4-35B-A3B 与 llama.cpp b13728，在 M1 Max 64 GB 上每步约 5–9 秒。
+
+```bash
+export QWENDIVE_LLAMA=/path/to/llama-server
+export QWENDIVE_MODEL=/path/to/model.gguf      # 分片权重指定第一片
+export QWENDIVE_MMPROJ=/path/to/mmproj.gguf
+python -m client.qwendive_app --local
+```
+
+构建应用前设置这三个变量，会把运行库复制进应用，权重只记录路径。网关和推理进程只监听回环地址，退出时一并关闭。休眠后模型仍占用内存。
+
 ## 测试
 
 ```bash
 python -m unittest discover -s tests
+python -m client.qwendive_app --self-test    # 模拟画面、语音和键鼠
+python -m client.qwendive_app --model-test   # 另外加载本机模型
 ```
 
-测试使用模拟桌面，不覆盖真人麦克风、真实桌面和系统权限。
+两项自测都需要 `requirements-server.txt`、`cryptography` 和系统自带的「婷婷」普通话语音。它们不覆盖真人麦克风、真实桌面和系统权限。

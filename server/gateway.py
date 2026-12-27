@@ -1067,6 +1067,8 @@ class NativeSkydiveSession:
                     )
                     if plan is not None or turn_id != self.turn_id or self.live_steering:
                         break
+                if direct:  # An embedded gateway can look again while it plans, and find another window.
+                    direct = local_step(user_text, ctx, launched, scoped)
                 if direct and plan and plan.get("addressed"):
                     direct["sensitive"] = bool(plan.get("sensitive"))
                     plan, track = direct, "local"
@@ -1806,7 +1808,7 @@ async def ws_skydive_native(ws: WebSocket):
         return
     await ws.accept()
     asr, tts = await asyncio.to_thread(_ensure_voice_models)
-    sess = NativeSkydiveSession(ws, asr, tts)
+    sess = getattr(app.state, "session_factory", NativeSkydiveSession)(ws, asr, tts)
     _native_sessions[sid] = sess
     await sess.send_json(
         {

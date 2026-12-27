@@ -6,3 +6,6 @@ numpy>=1.24.0
 Pillow>=10.0.0
 sherpa-onnx>=1.10.0
 av>=13.0.0
+
+# For the optional embedded gateway and --self-test, also use
+# requirements-server.txt and cryptography>=42.
