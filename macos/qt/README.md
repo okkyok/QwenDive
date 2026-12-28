@@ -33,6 +33,10 @@ To stop, say or type “停一下” or “stop”, press Esc twice, or move the
 
 **The default smart mode runs ordinary actions without asking.** It asks only for actions it judges sensitive. Speaker matching is a filter and does not prove identity.
 
+## Japanese
+
+Set `QWENDIVE_LANG=ja` for Japanese speech recognition, answers, speech and screen text recognition. `QWENDIVE_ASR_LANG` overrides recognition alone (`zh`, `en`, `ja`, `ko`, `yue` or `auto`). Say “アシスタント” as the wake word and “止めて” or “ちょっと待って” to stop. The menus are still in Chinese.
+
 ## Privacy and the gateway certificate
 
 While awake, the client sends the main screen, the front window and its controls, transcripts, speaker scores and a summary of recent activity to the gateway. Microphone audio stays on the Mac. The voiceprint, memory and thumbnails are stored in `~/.qwendive/`.
@@ -65,6 +69,8 @@ export QWENDIVE_MMPROJ=/path/to/mmproj.gguf
 python -m client.qwendive_app --local
 ```
 
+QwenDive drafts tokens with the model's MTP head. If your weights have none, set `QWENDIVE_MTP=0`.
+
 If these are set when you build the app, the runtime is copied into it and only the paths of the weights are recorded. The gateway and inference process listen on loopback only and stop when you quit. The model stays in memory while the client sleeps.
 
 ## Tests
@@ -75,4 +81,4 @@ python -m client.qwendive_app --self-test    # Simulated screen, speech, mouse a
 python -m client.qwendive_app --model-test   # Also loads the local model
 ```
 
-Both self-tests need `requirements-server.txt`, `cryptography` and the built-in Tingting Mandarin voice. They do not cover a live microphone, a real desktop or system permissions.
+Both self-tests need `requirements-server.txt`, `cryptography` and the built-in voice for the recognition language: Tingting for Mandarin, Kyoko for Japanese. They do not cover a live microphone, a real desktop or system permissions.
