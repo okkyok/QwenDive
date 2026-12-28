@@ -20,8 +20,10 @@ from PIL import Image
 from PyQt5 import QtCore
 
 if __package__:
+    from .config import LANG
     from .win_ocr import _norm_ocr_text, find_text_center
 else:
+    from config import LANG
     from win_ocr import _norm_ocr_text, find_text_center
 
 # Key names -> Windows virtual keys, as in qwendive_app.py, plus Mac names and punctuation.
@@ -373,7 +375,8 @@ class ScreenOCR:
     def _read(image: Image.Image) -> list[list[dict[str, Any]]]:
         buf = io.BytesIO()
         image.save(buf, format="JPEG", quality=90)
-        return [line["words"] for line in native("ocr", image=base64.b64encode(buf.getvalue()).decode("ascii"))]
+        return [line["words"] for line in native(
+            "ocr", image=base64.b64encode(buf.getvalue()).decode("ascii"), lang="ja-JP" if LANG == "ja" else "zh-Hans")]
 
     @classmethod
     def _ensure_started(cls) -> None:
@@ -446,7 +449,7 @@ class MacSpeaker(QtCore.QObject):
             return
         self.timer.stop()
         try:
-            native("speak" if text else "silence", text=text)
+            native("speak" if text else "silence", text=text, lang="ja-JP" if LANG == "ja" else "zh-CN")
         except RuntimeError as exc:
             self.error.emit(f"语音播报失败：{exc}")
             self.changed(False)

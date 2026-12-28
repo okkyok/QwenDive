@@ -14,16 +14,21 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from client import qwendive_app as qt
+from client.config import ASR_LANG
 from server import gateway
+
+# System voice, spoken request, and the word that must survive speech recognition.
+VOICE, REQUEST, BLUE = (("Kyoko", "青いボタンをクリックして", "青") if ASR_LANG == "ja"
+                        else ("Tingting", "请点击蓝色按钮", "蓝色"))
 
 
 def synthetic_audio() -> np.ndarray:
     path = Path.home() / "test.wav"
-    subprocess.run(["/usr/bin/say", "-v", "Tingting", "--data-format=LEI16@16000",
-                    "-o", str(path), "请点击蓝色按钮"], check=True, timeout=20)
+    subprocess.run(["/usr/bin/say", "-v", VOICE, "--data-format=LEI16@16000",
+                    "-o", str(path), REQUEST], check=True, timeout=20)
     with wave.open(str(path), "rb") as wav:
         if wav.getparams()[:3] != (1, 2, 16000) or not wav.getnframes():
-            raise RuntimeError("请检查本机是否已有可用的婷婷语音")
+            raise RuntimeError(f"请检查本机是否已有可用的语音：{VOICE}")
         return np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
 
 
@@ -100,7 +105,7 @@ def verify(app: Any, head: Any, model: bool) -> None:
         goals.append(text)
         if text == "等待旧计划":
             await asyncio.sleep(5)
-        x = 750 if "蓝色" in text else 250
+        x = 750 if BLUE in text else 250
         actions = [dict(act="annotate" if "标出" in text else "click", x=x, y=500, label=text)]
         if text == "延时点击":
             actions.insert(0, dict(act="wait", ms=1200))
@@ -135,7 +140,7 @@ def verify(app: Any, head: Any, model: bool) -> None:
             idle = lambda: not session.lanes.active_count and not qt._input_lock.locked()
             speak()
             wait(asked, "语音确认")
-            assert "蓝色" in goals[-1] and not clicks, goals
+            assert BLUE in goals[-1] and not clicks, goals
             submit("不对，换成绿色按钮")
             wait(lambda: idle() and head.approval_bar.isHidden(), "改口取消旧动作")
             submit("确认")  # Nothing is pending any more, so this must not release the old click.

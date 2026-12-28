@@ -187,12 +187,12 @@ private func windowOp(_ op: String) throws {
 }
 
 /// Word boxes in image pixels, in the line format of win_ocr.py.
-private func recognize(_ encoded: String) throws -> [Object] {
+private func recognize(_ encoded: String, _ lang: String) throws -> [Object] {
     guard let data = Data(base64Encoded: encoded), let source = CGImageSourceCreateWithData(data as CFData, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { throw DesktopError("无效图像") }
     let width = CGFloat(image.width), height = CGFloat(image.height)
     let search = VNRecognizeTextRequest()
-    search.recognitionLanguages = ["zh-Hans", "en-US"]
+    search.recognitionLanguages = [lang, "en-US"]
     search.usesLanguageCorrection = false
     try VNImageRequestHandler(cgImage: image).perform([search])
     let latin = { (c: Character) in c.isASCII && (c.isLetter || c.isNumber) }
@@ -200,7 +200,7 @@ private func recognize(_ encoded: String) throws -> [Object] {
         let text = line.string
         var words = [Object](), start = text.startIndex
         while start < text.endIndex {
-            // A Latin word is one box. Every Chinese character gets its own.
+            // A Latin word is one box. Every Chinese or Japanese character gets its own.
             var end = text.index(after: start)
             while latin(text[start]), end < text.endIndex, latin(text[end]) { end = text.index(after: end) }
             if !text[start].isWhitespace, let box = try? line.boundingBox(for: start..<end)?.boundingBox {
@@ -248,7 +248,7 @@ private func request(_ args: Object) throws -> Any {
     }
     if cmd == "owner" { return clickOwner(CGPoint(x: args["x"] as? Int ?? 0, y: args["y"] as? Int ?? 0)) }
     if cmd == "window_op" { try windowOp(args["op"] as? String ?? ""); return true }
-    if cmd == "ocr" { return try recognize(args["image"] as? String ?? "") }
+    if cmd == "ocr" { return try recognize(args["image"] as? String ?? "", args["lang"] as? String ?? "zh-Hans") }
     if cmd == "apps" { return installedApps() }
     if cmd == "dismiss" {
         // NSApp.deactivate() leaves this app frontmost. Activate the owner of the window behind it.

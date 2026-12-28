@@ -4,12 +4,14 @@ import AVFoundation
 /// Swift entry points here run in the same process as the PyQt client.
 private enum Output {
     static let speaker = AVSpeechSynthesizer()
-    static func run(_ cmd: String, _ line: String) throws -> Bool {
+    static func run(_ cmd: String, _ line: String, _ lang: String) throws -> Bool {
         guard Thread.isMainThread else { throw DesktopError("请在 Qt 主线程调用语音合成") }
         if cmd == "speaking" { return speaker.isSpeaking }
         speaker.stopSpeaking(at: .immediate)
         if cmd == "speak" {
-            guard let voice = AVSpeechSynthesisVoice(language: "zh-CN") else { throw DesktopError("无普通话合成语音") }
+            guard let voice = AVSpeechSynthesisVoice(language: lang)
+                ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+            else { throw DesktopError("无可用的合成语音：\(lang)") }
             let phrase = AVSpeechUtterance(string: line)
             phrase.voice = voice
             speaker.speak(phrase)
@@ -31,7 +33,7 @@ private func media(_ key: Int) throws {
 
 func inputOrSpeech(_ cmd: String, _ args: [String: Any]) throws -> Any {
     let text = args["text"] as? String ?? ""
-    if ["speak", "silence", "speaking"].contains(cmd) { return try Output.run(cmd, text) }
+    if ["speak", "silence", "speaking"].contains(cmd) { return try Output.run(cmd, text, args["lang"] as? String ?? "zh-CN") }
     if cmd == "keys" {
         return [53, 58, 61, 2].map { CGEventSource.keyState(.hidSystemState, key: CGKeyCode($0)) }
     }
