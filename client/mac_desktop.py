@@ -68,12 +68,14 @@ WINDOW_SHORTCUTS = {
 }
 FAST_APP_MAP = {
     key: app for app, names in {
-        "TextEdit": "notepad 记事本 文本编辑 textedit", "Calculator": "calc calculator 计算器",
-        "Safari": "safari 浏览器", "Microsoft Edge": "msedge edge edge浏览器 a姐浏览器 一些浏览器 ag浏览器",
-        "Google Chrome": "chrome chrome浏览器 谷歌浏览器",
-        "Finder": "explorer 文件管理器 资源管理器 我的电脑 finder 访达", "Terminal": "terminal 终端 cmd powershell",
-        "System Settings": "settings 系统设置 设置", "Activity Monitor": "任务管理器 活动监视器 taskmgr",
-        "Visual Studio Code": "code vscode", "WeChat": "微信 wechat", "Notes": "备忘录 notes",
+        "TextEdit": "notepad 记事本 文本编辑 textedit", "Calculator": "calc calculator 计算器 電卓 計算機",
+        "Safari": "safari 浏览器 サファリ", "Microsoft Edge": "msedge edge edge浏览器 a姐浏览器 一些浏览器 ag浏览器",
+        "Google Chrome": "chrome chrome浏览器 谷歌浏览器 クローム グーグルクローム",
+        "Finder": "explorer 文件管理器 资源管理器 我的电脑 finder 访达 ファインダー", "Terminal": "terminal 终端 cmd powershell ターミナル",
+        "System Settings": "settings 系统设置 设置 システム設定", "Activity Monitor": "任务管理器 活动监视器 taskmgr アクティビティモニタ",
+        "Visual Studio Code": "code vscode", "WeChat": "微信 wechat", "Notes": "备忘录 notes メモ メモ帳",
+        "Calendar": "カレンダー", "Maps": "マップ", "Reminders": "リマインダー", "Preview": "プレビュー", "Music": "ミュージック",
+        "Mail": "メールアプリ", "Photos": "写真アプリ", "Messages": "メッセージアプリ",
     }.items() for key in names.split()
 }
 # ms-settings: pages that win_os_interface.py can ask for -> panes in System Settings.

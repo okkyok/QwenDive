@@ -25,6 +25,19 @@ WEB_SITE_MAP: dict[str, str] = {
     "京东": "https://www.jd.com",
     "微博": "https://weibo.com",
     "arxiv": "https://arxiv.org",
+    "gmail": "https://mail.google.com", "ジーメール": "https://mail.google.com",
+    "googleドライブ": "https://drive.google.com", "googledrive": "https://drive.google.com",
+    "googleカレンダー": "https://calendar.google.com", "googleマップ": "https://www.google.com/maps",
+    "googleドキュメント": "https://docs.google.com/document/", "googleフォト": "https://photos.google.com",
+    "googleスプレッドシート": "https://docs.google.com/spreadsheets/", "スプレッドシート": "https://docs.google.com/spreadsheets/",
+    "googleスライド": "https://docs.google.com/presentation/", "google翻訳": "https://translate.google.com",
+    "ユーチューブ": "https://www.youtube.com", "ヤフー": "https://www.yahoo.co.jp", "yahoo": "https://www.yahoo.co.jp",
+    "アマゾン": "https://www.amazon.co.jp", "amazon": "https://www.amazon.co.jp", "楽天": "https://www.rakuten.co.jp",
+    "ツイッター": "https://x.com", "twitter": "https://x.com", "インスタ": "https://www.instagram.com",
+    "インスタグラム": "https://www.instagram.com", "instagram": "https://www.instagram.com",
+    "フェイスブック": "https://www.facebook.com", "facebook": "https://www.facebook.com",
+    "ネットフリックス": "https://www.netflix.com", "netflix": "https://www.netflix.com",
+    "ニコニコ動画": "https://www.nicovideo.jp", "ギットハブ": "https://github.com",
 }
 
 WEB_SEARCH_TEMPLATES: dict[str, tuple[str, str]] = {
@@ -53,7 +66,9 @@ _POST_ACTION_RE = re.compile(r"(?:然后|接着|并且|并|再)?(?:点开|点进
 def resolve_web_site(name: str) -> str:
     """Return URL for well-known site aliases (e.g. B站 / 百度 / GitHub), or empty string."""
     key = unicodedata.normalize("NFKC", (name or "")).strip().lower()
-    key = re.sub(r"(?:官网|首页|主页|网页版?|网站)$", "", key).strip()
+    key = re.sub(r"(?:官网|首页|主页|网页版?|网站|の?(?:公式)?(?:サイト|ホームページ))$", "", key).strip()
+    if re.search(r"[\u3040-\u30ff\u7ffb]", key):  # "Google ドライブ" and "グーグルドライブ" name the same page.
+        key = re.sub(r"\s+", "", key).replace("グーグル", "google")
     return WEB_SITE_MAP.get(key, "")
 
 
@@ -193,11 +208,35 @@ def _label(text: str, polite: bool) -> str:
     return text
 
 
+# Most Japanese "…を開いて" requests mean a link, tab or file on screen. Only these names, and names in Latin
+# letters such as Slack, are certain enough to skip the model.
+_JA_APPS = {
+    "サファリ", "クローム", "グーグルクローム", "メモ", "メモ帳", "電卓", "計算機", "カレンダー", "マップ", "リマインダー", "ターミナル",
+    "ファインダー", "システム設定", "プレビュー", "アクティビティモニタ", "ミュージック", "メールアプリ", "写真アプリ", "メッセージアプリ",
+}
+_JA_OPEN = re.compile(
+    r"^(?:(?:qwen\s*dive|アシスタント|ねえ|すみません|えっと|じゃあ|まず)[\s、,]*)*(.+?)\s*(?:を)?\s*"
+    r"(?:開い|ひらい|起動し|立ち上げ|オープンし)て(?:ください|下さい|くれ(?:る|ますか|ませんか)?|もらえ(?:る|ますか|ませんか)|ほしい|ちょうだい"
+    r"|お願い(?:します)?)?(?:ね|よ)?[\s。.!?]*$", re.I)
+_NOT_LATIN_APP = re.compile(r"(?:pdf|url|csv|html?|zip|web|app|link|tab|file|menu|page|ok)", re.I)
+
+
+def _japanese_app(sentence: str) -> str:
+    match = _JA_OPEN.match(sentence)
+    if not match:
+        return ""
+    name = match[1].strip().strip("「」『』\"")
+    latin = re.fullmatch(r"[a-z][a-z0-9 .+-]{1,30}", name, re.I) and not _NOT_LATIN_APP.fullmatch(name)
+    return name if name in _JA_APPS or resolve_web_site(name) or latin else ""
+
+
 def parse_launch_goal(text: str) -> tuple[str, str]:
     """Return (application, follow-up) or ('', '') for non-launch requests."""
     sentence = unicodedata.normalize("NFKC", text).strip(" \t。.!,")
     if not sentence or len(sentence) > 1024 or "\n" in sentence or "\r" in sentence:
         return "", ""
+    if name := _japanese_app(sentence):
+        return name, ""
     command = _trim_prefix(sentence, _LEADING)
     polite = bool(re.search(_REQUEST, sentence[:len(sentence) - len(command)], re.I))
     if match := _OPEN.fullmatch(command):

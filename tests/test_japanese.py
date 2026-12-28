@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from client.edge_audio import clean_transcript
 from client.i18n import JA, to_japanese
+from client.launch_intent import parse_launch_goal, resolve_web_site
 from client.stop_intent import is_stop_intent
 from server import gateway
 from server.approval import voice_decision
@@ -66,6 +67,24 @@ class JapaneseRoutingTests(unittest.TestCase):
         request = parse_request("このページで「猫 動画」を検索して")
         self.assertEqual((request.kind, request.query, request.current_view), ("search", "猫 動画", True))
         self.assertEqual(parse_request("天気を調べてください").query, "天気")
+
+
+class JapaneseLaunchTests(unittest.TestCase):
+    def test_known_names_skip_the_model(self):
+        for text, name in (("Googleドライブを開いてください。", "Googleドライブ"), ("YouTubeを開いて", "YouTube"), ("電卓を開いて", "電卓"),
+                           ("アシスタント、Chromeを起動して", "Chrome"), ("VS Codeを立ち上げて", "VS Code"), ("Gmail開いて", "Gmail")):
+            with self.subTest(text=text):
+                self.assertEqual(parse_launch_goal(text), (name, ""))
+        for name in ("Googleドライブ", "Google ドライブ", "グーグルドライブ", "google drive", "Googleドライブのサイト"):
+            with self.subTest(name=name):
+                self.assertEqual(resolve_web_site(name.replace("google drive", "googledrive")), "https://drive.google.com")
+
+    def test_things_on_screen_still_need_the_model(self):
+        for text in ("このリンクを開いて", "新しいタブを開いて", "保存したファイルを開いて", "設定を開いて", "PDFを開いて", "メニューを開いて",
+                     "YouTubeを開いて猫を検索して", "昨日のメールを開いて", "Googleドライブの資料を開いて", "YouTubeを開いてと入力して",
+                     "どうやってChromeを開くの", "Chromeを開かないで", "開いて"):
+            with self.subTest(text=text):
+                self.assertEqual(parse_launch_goal(text), ("", ""))
 
 
 class JapaneseApprovalTests(unittest.TestCase):
