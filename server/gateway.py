@@ -87,6 +87,7 @@ else:
     )
     from windows_skills import build_windows_skill_hint
 
+from client.config import LANG
 from client.stop_intent import is_stop_intent
 
 SYSTEM2_VLLM_URL = os.environ.get("QWENDIVE_VLLM_URL", "http://127.0.0.1:8145/v1").rstrip("/")
@@ -337,6 +338,7 @@ _SKYDIVE_SYSTEM_BASE = (
 
 COMPOUND_GOAL_HINTS = (
     "并", "然后", "接着", "再", "点进", "点开", "进去", "播放", "全屏", "找到", "下载", "写进", "总结", "发给", "回复", "选择", "第一个", "第二个",
+    "それから", "その後", "してから", "て、", "ダウンロード", "最初の",
 )
 
 
@@ -346,6 +348,7 @@ def _is_compound_goal(text: str) -> bool:
 PLAN_MODE_KEYWORDS = (
     "后台", "整理", "分析", "查日志", "跑测试", "pytest", "git", "脚本", "代码", "文件", "目录", "排查",
     "回想", "分钟前", "刚才那个", "对比", "然后", "接着", "并且", "再把", "点进", "点开", "进去", "找到", "总结写",
+    "ファイル", "フォルダ", "コード", "スクリプト", "比較", "要約", "それから", "その後", "してから", "分前", "さっきの",
 )
 
 
@@ -367,6 +370,34 @@ SKYDIVE_SYSTEM_PARALLEL_QA = (
     "(and inside `callout.text` if pointing at screen content). NEVER output empty filler like '好的，这是两个建议的标题' without giving the actual titles/content!\n"
     "3. Set `done=true`, `addressed=true`, and put a concise <=24 char summary in `speak`."
 )
+
+
+JA_ANSWERS = (
+    "\nLANGUAGE: Write `speak`, `explanation`, `callout`, `plan`, `completed` and `next_step` in natural Japanese only. "
+    "必ず日本語で答える。中国語の文、中国語の語彙、簡体字を使わない。"
+    "Keep app names, `click_text` text, text to type and `label` of click/annotate exactly as shown on screen or dictated."
+)
+
+
+def _localize_prompt(prompt: str) -> str:
+    """Prompts are written for Chinese answers. Ask for Japanese when QWENDIVE_LANG=ja."""
+    if LANG != "ja":
+        return prompt
+    for old, new in (("Chinese-char", "Japanese-char"), ("Chinese chars", "Japanese chars"),
+                     ("Respond in Chinese", "Respond in Japanese")):
+        prompt = prompt.replace(old, new)
+    return prompt + JA_ANSWERS
+
+
+# Fixed phrases the gateway speaks itself. A Japanese voice cannot read the Chinese ones.
+JA_PHRASES = {
+    "输入已发送，暂时无法从屏幕确认结果。": "入力は送りましたが、結果を画面で確認できませんでした。",
+    "还没拿到桌面画面，请稍试一下。": "まだ画面を取得できていません。少し待ってからもう一度お試しください。",
+    "这步没解析出来，你可以换种说法告诉我。": "うまく理解できませんでした。別の言い方で教えてください。",
+    "好的，已取消。": "わかりました。キャンセルしました。",
+    "操作已暂停。": "操作を一時停止しました。",
+    "步骤有点多，我先停一下，你可以直接告诉我接下来做什么。": "手順が多いので一度止まります。次に何をするか教えてください。",
+}
 
 
 def _normalize_actions(raw_actions: Any) -> list[dict[str, Any]]:
@@ -400,14 +431,15 @@ def _normalize_actions(raw_actions: Any) -> list[dict[str, Any]]:
 
 
 def _is_explain_request(text: str) -> bool:
-    return any(k in text for k in ("讲解", "解释", "总结", "介绍", "啥意思", "什么意思", "讲一下", "说说这个"))
+    return any(k in text for k in ("讲解", "解释", "总结", "介绍", "啥意思", "什么意思", "讲一下", "说说这个",
+                                   "説明", "解説", "要約", "どういう意味"))
 
 
 def _is_lazy_meta_text(text: str) -> bool:
     s = (text or "").strip()
     if len(s) < 26:
         return True
-    return any(p in s for p in ("已为你讲解", "已讲解", "已总结", "已解释", "已找到并讲解")) and len(s) < 42
+    return any(p in s for p in ("已为你讲解", "已讲解", "已总结", "已解释", "已找到并讲解", "説明しました", "解説しました", "要約しました")) and len(s) < 42
 
 
 async def _generate_real_screen_explanation(frame_b64: str, user_text: str, fg: str) -> str:
@@ -418,6 +450,10 @@ async def _generate_real_screen_explanation(frame_b64: str, user_text: str, fg: 
             {
                 "role": "system",
                 "content": (
+                    "あなたは QwenDive の画面解説アシスタントです。スクリーンショットに実際に表示されている内容だけに基づき、"
+                    "それが何か、主な機能や構成、要点を80〜160字の簡潔な日本語で説明してください。"
+                    "「説明します」などの前置きは不要です。必ず日本語で答え、中国語の文や簡体字を使わないでください。"
+                    if LANG == "ja" else
                     "你是 QwenDive 桌面视觉讲解助手。直接根据截图里真实显示的文字、项目、代码或界面内容，"
                     "用 80~160 字干练中文讲清「它是什么、核心功能/架构、关键亮点」。禁止说「已为你讲解」「好的我来讲解」等空话，直接输出干货！"
                 ),
@@ -426,7 +462,8 @@ async def _generate_real_screen_explanation(frame_b64: str, user_text: str, fg: 
                 "role": "user",
                 "content": [
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{frame_b64}"}},
-                    {"type": "text", "text": f"当前窗口：{fg}\n用户想了解：{user_text}\n请直接基于屏幕内容给出干货讲解："},
+                    {"type": "text", "text": f"ウィンドウ：{fg}\nユーザーの質問：{user_text}\n画面の内容に基づいて説明してください："
+                     if LANG == "ja" else f"当前窗口：{fg}\n用户想了解：{user_text}\n请直接基于屏幕内容给出干货讲解："},
                 ],
             },
         ],
@@ -573,6 +610,7 @@ async def _plan_skydive_windows_batch(
         sys_prompt = SKYDIVE_SYSTEM_PARALLEL_QA
     else:
         sys_prompt = SKYDIVE_SYSTEM_ANNOTATE if annotate_only else SKYDIVE_SYSTEM_CONTROL
+    sys_prompt = _localize_prompt(sys_prompt)
     step_num = int(actx.get("step", 1))
     stuck_hint = str(actx.get("stuck_hint", ""))
     ledger_plan = actx.get("goal_plan") or []
@@ -772,6 +810,8 @@ class NativeSkydiveSession:
     async def speak(self, turn_id: int, text: str) -> None:
         if self.closed or turn_id != self.turn_id or not text.strip():
             return
+        if LANG == "ja":
+            text = JA_PHRASES.get(text, text)
         clean_txt = re.sub(r"[`*_#\[\]<>|~]+", "", text).strip()
         if not clean_txt:
             return
@@ -1106,7 +1146,7 @@ class NativeSkydiveSession:
                 stuck_hint = str(exc)
                 if rejected >= 2:
                     await self.send_json({"type": "quality_event", "outcome": "unverified"})
-                    await self.speak(turn_id, f"已暂停。{stuck_hint}")
+                    await self.speak(turn_id, f"{'一時停止しました。' if LANG == 'ja' else '已暂停。'}{stuck_hint}")
                     return
                 await asyncio.sleep(0.15)
                 continue
@@ -1209,7 +1249,8 @@ class NativeSkydiveSession:
                     self.pending_approval_ok = False
                     summary = " → ".join(str(a.get("label") or a.get("act")) for a in exec_actions[:3])
                     await self.send_json({"type": "approval_request", "summary": summary, "sensitive": sensitive})
-                    await self.speak(turn_id, f"涉及敏感操作：{summary}，确认执行吗？")
+                    await self.speak(turn_id, f"確認が必要な操作です：{summary}。実行しますか？"
+                                     if LANG == "ja" else f"涉及敏感操作：{summary}，确认执行吗？")
                     try:
                         await asyncio.wait_for(ev.wait(), timeout=25.0)
                     except asyncio.TimeoutError:

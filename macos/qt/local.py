@@ -20,6 +20,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
+from client.config import LANG
 from macos.runtime import LocalModel
 from server import gateway
 
@@ -48,13 +49,20 @@ Use short batches. Single clicks can finish in one step. For partial work done=f
 POINTER = ("click", "double_click", "right_click")
 SHOW = ("annotate", "callout")
 SWITCH = ("focus_window", "open_app")
-WANTS_INPUT = re.compile(r"点击|点一下|双击|右键|输入|拖")
-QUESTION = re.compile(r"哪|怎么|如何|什么|吗|[?？]")
-CLAIM = re.compile(r"(?:已经?|正在|帮你|为你)[^，。]{0,8}?(?:打开|启动|关闭|点击|双击|输入|切换|完成)|(?:打开|点击|输入|关闭|启动)了")
+WANTS_INPUT = re.compile(r"点击|点一下|双击|右键|输入|拖|クリック|押し|押す|タップ|入力|ドラッグ")
+QUESTION = re.compile(r"哪|怎么|如何|什么|吗|[?？]|どこ|どう|どれ|どの|何|なに|教えて|方法|か。?$")
+CLAIM = re.compile(r"(?:已经?|正在|帮你|为你)[^，。]{0,8}?(?:打开|启动|关闭|点击|双击|输入|切换|完成)|(?:打开|点击|输入|关闭|启动)了"
+                   r"|(?:開き|閉じ|クリックし|押し|入力し|切り替え|起動し|終了し|完了し)ました"
+                   r"|(?:開い|閉じ|クリックし|押し|入力し|切り替え|起動し|終了し)て(?:い|おき)?ます")
 GUIDE_PROMPT = ("\nANNOTATE ONLY. Use only annotate or callout. No input. Nothing will be opened, clicked or typed, "
                 "so never say you did or are doing it. Say where the user should click.")
-GUIDE_ONLY = "当前是仅画圈模式，不会动手。取消勾选「仅画圈指路」后再说一次。"
-NOT_DONE = "没有找到要操作的目标，这次没有执行。可以说得更具体些。"
+GUIDE_ONLY, NOT_DONE = (
+    "今は指し示すだけのモードなので操作しません。「仅画圈指路」のチェックを外してから、もう一度言ってください。",
+    "操作する対象が見つからず、実行しませんでした。もう少し具体的に言ってください。",
+) if LANG == "ja" else (
+    "当前是仅画圈模式，不会动手。取消勾选「仅画圈指路」后再说一次。",
+    "没有找到要操作的目标，这次没有执行。可以说得更具体些。",
+)
 
 
 def strict_schema() -> dict[str, Any]:
