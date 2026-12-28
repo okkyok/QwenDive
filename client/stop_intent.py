@@ -2,7 +2,9 @@
 
 Use partial=True for unfinished ASR. A fragment such as "取消" can grow into
 "取消订阅", so defer it until the final transcript. Explicit imperatives can
-interrupt early. This is a small bilingual grammar, not a speaker detector.
+interrupt early. This is a small trilingual grammar, not a speaker detector.
+Japanese puts the verb last and quotes afterwards ("止めてと入力して"), so a bare
+te-form is deferred too. Only a hurried or polite request interrupts early.
 Only the leading command is examined. ASR that drops a dictation prefix or
 rewrites an earlier hypothesis can still change the apparent intent.
 """
@@ -17,6 +19,11 @@ _PREFIX = re.compile(
     r"|请你?|麻烦你?|你好|你|给我|帮我|哎呀?|喂|不对|错了|太[笨傻]了"
     r"|please\b|(?:can|could|would) you\b)[\s,。.!?;:、…]*"
 )
+_PREFIX_JA = re.compile(
+    r"^(?:ねえ|ねぇ|おい|あのう?|え[えー]?っ?と|あっ?(?=[\s,。!、])|いや|違う|違います|ちがう|すみません|お願い(?=[\s,。!、])"
+    r"|アシスタント)[\s,。.!?;:、…]*"
+)
+_URGENT_JA = re.compile(r"^(?:今すぐに?|すぐに?|早く|はやく|ちょっと|一旦|いったん|とりあえず|全部|もう(?!いい|結構))")
 _URGENT = re.compile(r"^(?:现在就?|先|立刻|马上|立即|赶紧|赶快|快点?|暂时|紧急|千万|全部|全都|都)")
 _OBJECT = (
     r"(?:(?:现在|当前|这[个次]|那[个次]|所有|全部|刚[才刚]|手头|眼下|正(?:在)?(?:做|处理|执行|进行|运行))的?){0,2}"
@@ -36,6 +43,23 @@ _ZH = re.compile(
     rf"(?:继续(?:下去|{_OBJECT})?|{_ACTION})"
     r")(?:了|啦|吧|啊|呀|哈|哦|好吗|好不好|一下|谢谢){0,3}"
 )
+_WORK_JA = r"(?:(?:今|現在|実行中|その|この|全部|すべて|全て)の?)?(?:操作|作業|処理|動作|タスク|実行|入力|クリック|それ|これ)"
+_POLITE_JA = r"(?:ください|下さい|くれ(?:る|ますか|ませんか)?|もらえ(?:る|ますか|ませんか)|ちょうだい|お願い(?:します)?)"
+_JA = re.compile(
+    r"(?:"
+    rf"(?:{_WORK_JA}[をは]?)?(?:"
+    r"(?:[止停]め|とめ|やめ|辞め|取りやめ|取り消し|待っ|まっ|[止停]まっ|とまっ"
+    rf"|(?:一時停止|停止|中止|中断|キャンセル|取り消し|ストップ)(?:を)?し)て{_POLITE_JA}?"
+    r"|[止停]めろ|とめろ|やめろ|やめ|待て|待った|[止停]まれ|とまれ"
+    r"|(?:一時停止|停止|中止|中断|キャンセル|取り消し|ストップ)(?:しろ|する)?)"
+    r"|お待ちください|もういい(?:です)?|もう結構(?:です)?"
+    r"|(?:(?:マウス|画面|キーボード|それ|これ|何)[をにも]?)?(?:続け|動かさ|動か|触ら|押さ|さわら|し"
+    rf"|(?:クリック|入力|操作|実行|送信)し)ないで{_POLITE_JA}?"
+    r"|(?:(?:マウス|画面|キーボード|それ|これ|何)[をにも]?)?(?:続ける|動かす|動く|触る|押す|さわる|する"
+    r"|(?:クリック|入力|操作|実行|送信)する)な"
+    r")(?:よ|ね|って|ってば|っ|ー){0,2}"
+)
+_JA_QUOTED = re.compile(r"^[」』\"']?(?:と|って)(?:いう|言う|書|打|入力|検索|話|言|表示|返信|送)")
 _EN = re.compile(
     r"(?:(?:stop|pause|wait|halt|abort|cancel)"
     r"(?: (?:it|that|this|here|everything|all|(?:the |this |all |current )?(?:operation|task|command)s?"
@@ -56,18 +80,18 @@ def is_stop_intent(text: str, *, partial: bool = False) -> bool:
         return False
     s = unicodedata.normalize("NFKC", text).casefold().replace("’", "'").strip()
     s = re.sub(r"\s+", " ", s)
-    s = re.sub(r"(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])", "", s)
+    s = re.sub(r"(?<=[\u3040-\u30ff\u3400-\u9fff]) (?=[\u3040-\u30ff\u3400-\u9fff])", "", s)
     urgent = False
     for _ in range(8):
-        prefix = _PREFIX.match(s)
+        prefix = _PREFIX.match(s) or _PREFIX_JA.match(s)
         if prefix:
             s = s[prefix.end():]
             continue
-        adverb = _URGENT.match(s)
+        adverb = (_URGENT.match(s) or _URGENT_JA.match(s))
         if not adverb:
             break
         urgent = True
-        s = s[adverb.end():].lstrip(" ,。!")
+        s = s[adverb.end():].lstrip(" ,、。!")
     parts = _SEPARATOR.split(s, maxsplit=1)
     clause = parts[0].strip()
     if not clause or (clause in _DEFER and len(parts) > 1 and _MENTION.match(parts[1].strip())):
@@ -76,4 +100,10 @@ def is_stop_intent(text: str, *, partial: bool = False) -> bool:
         return True
     if partial and clause in _DEFER and not (urgent and clause == "停"):
         return False
+    if _JA.fullmatch(clause):
+        if len(parts) > 1 and _JA_QUOTED.match(parts[1].strip()):
+            return False
+        return not partial or urgent or bool(re.search(rf"[てで]{_POLITE_JA}$", clause))
+    if re.fullmatch(r"((?:[止停]め|とめ|やめ|待っ)て|ストップ)\1+", clause):
+        return True
     return bool(_ZH.fullmatch(clause) or _EN.fullmatch(clause))
