@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from client.edge_audio import clean_transcript
 from client.i18n import JA, to_japanese
@@ -141,6 +142,13 @@ class InterfaceTests(unittest.TestCase):
                 if re.search(r"[\u4e00-\u9fff]", text) and text not in self.INTERNAL:
                     with self.subTest(file=name, line=line, text=text):
                         self.assertNotEqual(to_japanese(text), text)
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS only")
+    def test_web_addresses_are_escaped_once(self):
+        from client import mac_desktop
+        with patch.object(mac_desktop.subprocess, "run") as run, patch.object(mac_desktop, "_expect"):
+            mac_desktop.startfile("https://example.com/s?q=天気&x=%20#a")
+        self.assertEqual(run.call_args.args[0][1], "https://example.com/s?q=%E5%A4%A9%E6%B0%97&x=%20#a")
 
     def test_placeholders_match(self):
         for source, target in JA.items():

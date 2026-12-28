@@ -122,10 +122,19 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_schema_requires_a_position_for_clicks(self):
         from macos.qt.local import gateway, strict_schema
-        pointer, others = strict_schema()["properties"]["actions"]["items"]["anyOf"]
+        pointer, *others = strict_schema()["properties"]["actions"]["items"]["anyOf"]
         self.assertEqual(pointer["required"], ["act", "label", "x", "y"])
-        self.assertEqual(sorted(pointer["properties"]["act"]["enum"] + others["properties"]["act"]["enum"]),
+        self.assertEqual(sorted(act for kind in (pointer, *others) for act in kind["properties"]["act"]["enum"]),
                          sorted(gateway.ACTION_TYPES))
+
+    async def test_schema_allows_only_known_operation_names(self):
+        from client.win_os_interface import BROWSER_OPS
+        from macos.qt.local import STRICT_SCHEMA
+        variants = STRICT_SCHEMA["properties"]["actions"]["items"]["anyOf"]
+        allowed = [v for v in variants if "browser_op" in v["properties"]["act"]["enum"]]
+        self.assertEqual(len(allowed), 1)
+        self.assertEqual(set(allowed[0]["properties"]["op"]["enum"]), BROWSER_OPS)
+        self.assertIn("op", allowed[0]["required"])
 
     async def test_window_switch_is_followed_by_a_fresh_look(self):
         from server.desktop_policy import bind_actions

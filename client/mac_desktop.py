@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 from typing import Any, Callable, Iterator
+from urllib.parse import quote
 
 import av
 from PIL import Image
@@ -129,6 +130,8 @@ def startfile(target: str) -> None:
             raise OSError(f"macOS 没有对应的设置页：{page}")
         args = ["x-apple.systempreferences:" + pane] if pane else ["-a", "System Settings"]
     else:
+        if target.startswith(("https://", "http://")):
+            target = quote(target, safe="%/:=&?~#+!$,;'@()*[]")  # Search words often arrive unescaped.
         args = [target] if target.startswith(("/", "https://", "http://")) else ["-a", target]
     try:
         subprocess.run(["/usr/bin/open", *args], check=True, timeout=4, capture_output=True)

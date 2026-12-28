@@ -21,6 +21,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from client.config import LANG
+from client.win_os_interface import BROWSER_OPS, SYSTEM_OPS, WINDOW_OPS
 from macos.runtime import LocalModel
 from server import gateway
 
@@ -71,13 +72,19 @@ def strict_schema() -> dict[str, Any]:
     actions = schema["properties"]["actions"]
     item = actions["items"]
     placed = [*POINTER, "annotate"]
-    others = [act for act in gateway.ACTION_TYPES if act not in placed]
+    # Without a list of names the model invents some, such as "open" for a web page.
+    named = {"window_op": WINDOW_OPS - {"restore"}, "browser_op": BROWSER_OPS, "system_op": SYSTEM_OPS}
+    others = [act for act in gateway.ACTION_TYPES if act not in placed and act not in named]
     # The grammar keeps this order, so the model names its target before placing it.
     pointer = {"act": {"type": "string", "enum": placed}, "label": {"type": "string"},
                "x": {"type": "integer"}, "y": {"type": "integer"}}
     actions["items"] = {"anyOf": [
         {"type": "object", "properties": pointer, "required": list(pointer)},
         dict(item, properties=dict(item["properties"], act={"type": "string", "enum": others})),
+        *({"type": "object", "required": ["act", "op"], "properties": {
+            "act": {"type": "string", "enum": [act]}, "op": {"type": "string", "enum": sorted(ops)},
+            **{k: v for k, v in item["properties"].items() if k in ("url", "query", "tab_index", "value", "label")},
+        }} for act, ops in named.items()),
     ]}
     return schema
 
