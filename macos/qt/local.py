@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import copy
 import datetime
+import io
 import ipaddress
 from pathlib import Path
 import re
@@ -16,6 +18,7 @@ import time
 from typing import Any
 
 import uvicorn
+from PIL import Image
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -47,6 +50,11 @@ For click and annotate, label is the exact control name in UIA_CONTROLS, or the 
 Use short batches. Single clicks can finish in one step. For partial work done=false, speak="", next_step describes the remainder."""
 
 
+# Reading the picture takes most of a local step. Explaining needs no exact positions, so a smaller one will do.
+EXPLAIN_WIDTH = 1280
+WHOLE_SCREEN = re.compile(r"画面|ページ|ウィンドウ|これ|ここ|この|表示|屏幕|页面|窗口|这")
+NEEDS_POSITION = re.compile(r"囲|どこ|指し|位置|場所|印|クリック|押|圈|标|哪|点")
+
 POINTER = ("click", "double_click", "right_click")
 SHOW = ("annotate", "callout")
 SWITCH = ("focus_window", "open_app")
@@ -64,6 +72,15 @@ GUIDE_ONLY, NOT_DONE = (
     "当前是仅画圈模式，不会动手。取消勾选「仅画圈指路」后再说一次。",
     "没有找到要操作的目标，这次没有执行。可以说得更具体些。",
 )
+
+
+def shrink(frame_b64: str, width: int = EXPLAIN_WIDTH) -> str:
+    image = Image.open(io.BytesIO(base64.b64decode(frame_b64)))
+    if image.width <= width:
+        return frame_b64
+    out = io.BytesIO()
+    image.resize((width, round(image.height * width / image.width)), Image.LANCZOS).save(out, "JPEG", quality=85)
+    return base64.b64encode(out.getvalue()).decode("ascii")
 
 
 def strict_schema() -> dict[str, Any]:
@@ -169,6 +186,18 @@ class LocalSession(gateway.NativeSkydiveSession):
             kwargs["frame_b64"] = await self.look_again(win_ctx)
         await self.send_json({"type":"state", "state":"acting", "caption":"Qwen4 正在观察屏幕…"})
         if kwargs.get("qa_lane_mode"):
+            if (kwargs["frame_b64"] and not drew_ink and gateway._is_explain_request(text)
+                    and not NEEDS_POSITION.search(text)):
+                kwargs["frame_b64"] = shrink(kwargs["frame_b64"])
+                if WHOLE_SCREEN.search(text) and kwargs["addressee_ctx"].get("force_addressed"):
+                    # Ask for the explanation directly. A step plan first would often need this second request anyway.
+                    start = time.perf_counter()
+                    answer = await gateway._generate_real_screen_explanation(
+                        kwargs["frame_b64"], text, str(win_ctx.get("foreground_title", "")))
+                    if answer:
+                        return (dict(addressed=True, done=True, sensitive=False, actions=[], explanation=answer,
+                                     speak=re.split(r"(?<=[。！？])", answer)[0]),
+                                (time.perf_counter() - start) * 1000, "fast")
             plan, ms, track = await gateway._plan_skydive_windows_batch(
                 **kwargs, system_prompt=MAC_PROMPT + GUIDE_PROMPT if guide else None)
             return settle(plan, text, True, 1, False, win_ctx) if plan and guide else plan, ms, track

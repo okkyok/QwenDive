@@ -127,6 +127,31 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(act for kind in (pointer, *others) for act in kind["properties"]["act"]["enum"]),
                          sorted(gateway.ACTION_TYPES))
 
+    async def test_explaining_uses_one_request_and_a_small_picture(self):
+        import base64
+        import io
+        from PIL import Image
+        from macos.qt import local
+        buf = io.BytesIO()
+        Image.new("RGB", (1920, 1080)).save(buf, "JPEG")
+        frame = base64.b64encode(buf.getvalue()).decode()
+        width = lambda data: Image.open(io.BytesIO(base64.b64decode(data))).width
+        planner = AsyncMock(return_value=(dict(done=True, actions=[]), 1., "fast"))
+        explain = AsyncMock(return_value="表計算の画面です。売上が並んでいます。")
+        self.session.model.ready.return_value = False
+        with patch.object(local.gateway, "_plan_skydive_windows_batch", planner), \
+                patch.object(local.gateway, "_generate_real_screen_explanation", explain):
+            async def ask(text):
+                return (await self.session.plan_batch(
+                    user_text=text, frame_b64=frame, win_ctx={}, qa_lane_mode=True, annotate_only=True,
+                    addressee_ctx=dict(step=1, force_addressed=True)))[0]
+            plan = await ask("この画面を説明して")
+            self.assertEqual((plan["speak"], width(explain.await_args.args[0])), ("表計算の画面です。", 1280))
+            planner.assert_not_awaited()
+            await ask("保存ボタンを囲んで説明して")
+            self.assertEqual(width(planner.await_args.kwargs["frame_b64"]), 1920)
+            self.assertEqual(explain.await_count, 1)
+
     async def test_schema_allows_only_known_operation_names(self):
         from client.win_os_interface import BROWSER_OPS
         from macos.qt.local import STRICT_SCHEMA
@@ -197,6 +222,31 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(local.gateway.NativeSkydiveSession, "execute_batch_on_client", AsyncMock()) as execute:
             await session.run_turn(1, "在当前页面搜索苹果")
         execute.assert_not_called()
+
+    async def test_opening_a_known_site_skips_the_model_but_not_the_confirmation(self):
+        from macos.qt import local
+        session = self.session
+        session.safety_mode = "strict"
+        session.win_ctx = dict(platform="macOS")
+        run = AsyncMock(return_value=dict(ok=True))
+        kinds = lambda: [call.args[0]["type"] for call in self.ws.send_json.await_args_list]
+        with patch.object(local.gateway, "_plan_skydive_windows_batch", AsyncMock()) as planner, \
+                patch.object(local.gateway.NativeSkydiveSession, "execute_batch_on_client", run):
+            for answer in ("いいえ", "はい"):
+                self.ws.send_json.reset_mock()
+                await session.dispatch_utterance("Googleドライブを開いてください。", force_direct=True)
+                tasks = [lane.task for lane in session.lanes.active_lanes()]
+                for _ in range(100):
+                    if session.pending_approval_ev:
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertIn("approval_request", kinds())
+                run.assert_not_awaited()
+                await session.dispatch_utterance(answer, force_direct=True)
+                await asyncio.gather(*tasks)
+        planner.assert_not_awaited()
+        self.assertEqual([a["app"] for a in run.await_args.args[0]], ["https://drive.google.com"])
+        self.assertEqual(run.await_count, 1)
 
     async def test_guide_mode_draws_circles_and_never_sends_input(self):
         from macos.qt import local
