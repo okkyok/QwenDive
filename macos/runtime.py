@@ -1,17 +1,28 @@
-"""Manage only the local llama.cpp process owned by this instance of QwenDive."""
+"""Run a private llama.cpp process, or use a model server already running on this Mac."""
 import asyncio
 import os
 from pathlib import Path
 import secrets
 import socket
+from urllib.parse import urlsplit
 
 import httpx
 
 from server import gateway
 
 
+def local_url(value: str) -> str:
+    """Accept only a server on this Mac. Screenshots must not leave it in local mode."""
+    url = urlsplit(value)
+    if (url.scheme != "http" or url.hostname not in ("127.0.0.1", "::1", "localhost")
+            or url.username or url.query or url.fragment):
+        raise RuntimeError("QWENDIVE_LOCAL_URL 只能是本机地址，例如 http://127.0.0.1:8000/v1")
+    return value.rstrip("/")
+
+
 class LocalModel:
     def __init__(self) -> None:
+        self.attached = False  # Using a server that someone else started, so never stop it.
         self.process: asyncio.subprocess.Process | None = None
         self.startup: asyncio.Task[None] | None = None
 
@@ -24,7 +35,7 @@ class LocalModel:
             self.startup = asyncio.create_task(self._boot())
         cold = not self.startup.done()
         await asyncio.shield(self.startup)
-        if self.process is None or self.process.returncode is not None:
+        if not self.attached and (self.process is None or self.process.returncode is not None):
             raise RuntimeError("本地推理进程已退出")
         return cold
 
@@ -36,7 +47,36 @@ class LocalModel:
             self.startup = None
             raise
 
+    async def _attach(self, base: str) -> None:
+        """Use an OpenAI-compatible server that is already running, such as oMLX."""
+        await gateway._http.aclose()
+        gateway._http = httpx.AsyncClient(trust_env=False, timeout=90)
+        try:
+            response = await gateway._http.get(base + "/models", timeout=5)
+            response.raise_for_status()
+            names = [m.get("id") for m in response.json()["data"]]
+            model = os.environ.get("QWENDIVE_LOCAL_MODEL") or (names[0] if len(names) == 1 else "")
+            if model not in names:
+                raise RuntimeError(f"请用 QWENDIVE_LOCAL_MODEL 指定模型：{'、'.join(map(str, names))}")
+            # The server may have unloaded the model. Load it now, before the first screenshot is taken.
+            response = await gateway._http.post(base + "/chat/completions", json={
+                "model": model, "messages": [{"role": "user", "content": "hi"}], "max_tokens": 1})
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise RuntimeError(f"无法使用本机模型服务 {base}：{exc}") from exc
+        self._use(base, model)
+        self.attached = True
+
+    @staticmethod
+    def _use(base: str, model: str) -> None:
+        gateway.SYSTEM2_VLLM_URL = gateway.SYSTEM2_VLLM_URLS[0] = base
+        gateway._vllm_pool = gateway.VllmBackendPool([base])
+        gateway.SYSTEM2_MODEL = model
+
     async def _start(self) -> None:
+        if value := os.environ.get("QWENDIVE_LOCAL_URL"):
+            await self._attach(local_url(value))
+            return
         if not os.environ.get("QWENDIVE_LLAMA"):
             raise RuntimeError("请设置 QWENDIVE_LLAMA 或用 --server 连接已有网关")
         server = Path(os.environ["QWENDIVE_LLAMA"]).expanduser()
@@ -90,9 +130,7 @@ class LocalModel:
                 models.raise_for_status()
                 if not any(m.get("id") == alias for m in models.json()["data"]):
                     raise RuntimeError("本地模型标识不匹配")
-                gateway.SYSTEM2_VLLM_URL = gateway.SYSTEM2_VLLM_URLS[0] = base + "/v1"
-                gateway._vllm_pool = gateway.VllmBackendPool([base + "/v1"])
-                gateway.SYSTEM2_MODEL = alias
+                self._use(base + "/v1", alias)
                 return
             await asyncio.sleep(0.25)
         raise TimeoutError("本地模型加载超过 120 秒")

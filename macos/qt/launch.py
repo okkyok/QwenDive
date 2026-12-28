@@ -21,7 +21,7 @@ def run(check: bool, model: bool) -> None:
     args = parser.parse_args()
     # Anyone who named a gateway, or has no local model, uses the upstream client as it is.
     named = "QWENDIVE_SERVER" in os.environ or any(a.startswith("--server") for a in sys.argv)
-    external = not (args.local or check) and (named or not os.environ.get("QWENDIVE_LLAMA"))
+    external = not (args.local or check) and (named or not (os.environ.get("QWENDIVE_LLAMA") or os.environ.get("QWENDIVE_LOCAL_URL")))
     if args.models_dir:
         os.environ["QWENDIVE_MODELS_DIR"] = args.models_dir
     if args.max_lanes > 0:

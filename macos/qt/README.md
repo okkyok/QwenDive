@@ -69,7 +69,15 @@ export QWENDIVE_MMPROJ=/path/to/mmproj.gguf
 python -m client.qwendive_app --local
 ```
 
-QwenDive drafts tokens with the model's MTP head. If your weights have none, set `QWENDIVE_MTP=0`.
+If an OpenAI-compatible server with a vision model already runs on this Mac, such as oMLX, use it instead of loading a second copy. Only loopback addresses are accepted, and QwenDive never stops that server.
+
+```bash
+export QWENDIVE_LOCAL_URL=http://127.0.0.1:8000/v1
+export QWENDIVE_LOCAL_MODEL=model-name        # Needed if the server lists more than one
+python -m client.qwendive_app --local
+```
+
+With llama.cpp, QwenDive drafts tokens with the model's MTP head. If your weights have none, set `QWENDIVE_MTP=0`.
 
 If these are set when you build the app, the runtime is copied into it and only the paths of the weights are recorded. The gateway and inference process listen on loopback only and stop when you quit. The model stays in memory while the client sleeps.
 

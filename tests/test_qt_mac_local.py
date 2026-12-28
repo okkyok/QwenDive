@@ -28,12 +28,41 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
                 addressee_ctx=dict(step=step, user_drew_ink=False))
         return result
 
+    async def test_attaches_only_to_a_server_on_this_mac(self):
+        import httpx
+        from macos import runtime
+        for url in ("https://example.com/v1", "http://192.168.0.2:8000/v1", "http://127.0.0.1.example.com/v1",
+                    "http://127.0.0.1@example.com/v1", "http://example.com/v1?127.0.0.1"):
+            with self.subTest(url=url), self.assertRaises(RuntimeError):
+                runtime.local_url(url)
+
+        def serve(request):
+            if request.url.path == "/v1/models":
+                return httpx.Response(200, json={"data": [{"id": "a"}, {"id": "b"}]})
+            return httpx.Response(200, json={})
+        connect = httpx.AsyncClient
+        clients = lambda **_: connect(transport=httpx.MockTransport(serve))
+        gateway = runtime.gateway
+        env = dict(QWENDIVE_LOCAL_URL="http://127.0.0.1:8000/v1/", QWENDIVE_LOCAL_MODEL="")
+        with patch.multiple(gateway, _http=AsyncMock(), _vllm_pool=None, SYSTEM2_MODEL="", SYSTEM2_VLLM_URL="",
+                            SYSTEM2_VLLM_URLS=[""]), patch.object(runtime.httpx, "AsyncClient", side_effect=clients), \
+                patch("asyncio.create_subprocess_exec", AsyncMock()) as started, patch.dict(os.environ, env):
+            model = runtime.LocalModel()
+            with self.assertRaisesRegex(RuntimeError, "QWENDIVE_LOCAL_MODEL"):
+                await model.ready()
+            os.environ["QWENDIVE_LOCAL_MODEL"] = "b"
+            self.assertTrue(await model.ready())
+            self.assertFalse(await model.ready())
+            self.assertEqual((gateway.SYSTEM2_VLLM_URLS, gateway.SYSTEM2_MODEL), (["http://127.0.0.1:8000/v1"], "b"))
+            await model.close()
+            started.assert_not_called()
+
     async def test_model_drafts_with_mtp_unless_disabled(self):
         from macos.runtime import LocalModel
         files = dict.fromkeys(("QWENDIVE_LLAMA", "QWENDIVE_MODEL", "QWENDIVE_MMPROJ"), __file__)
         for value, expected in (("1", True), ("0", False)):
             started = AsyncMock(side_effect=OSError)
-            with patch.dict(os.environ, files, QWENDIVE_MTP=value), \
+            with patch.dict(os.environ, files, QWENDIVE_MTP=value, QWENDIVE_LOCAL_URL=""), \
                     patch("asyncio.create_subprocess_exec", started), self.assertRaises(OSError):
                 await LocalModel()._start()
             self.assertEqual("draft-mtp" in started.await_args.args, expected)
