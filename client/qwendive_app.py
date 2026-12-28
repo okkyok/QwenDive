@@ -1787,6 +1787,11 @@ class QwenDiveWorker(QtCore.QObject):
         low = txt.lower()
         has_wake = any(w in low for w in ("qwendive", "skydive", "千跃", "问跃", "天问", "小云", "助手", "アシスタント"))
 
+        # Stopping is always safe, so a voice or noise filter that misjudges the owner must not block it.
+        if (not et.voiceprint_pass or et.is_non_speech_event) and is_stop_intent(txt):
+            self.trigger_stop(epoch=epoch)
+            return
+
         # 1. Flexible Adaptive Voiceprint check: block clear strangers (<0.30) unless loud explicit wake call
         if not et.voiceprint_pass and not (has_wake and rms_peak >= 0.040):
             self.sig_ignored.emit(txt or "(非主人语音)", f"声纹过滤({et.voiceprint_score:.2f})")

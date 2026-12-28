@@ -337,6 +337,19 @@ class QtClientTests(unittest.TestCase):
         self.assertTrue(worker.out_q.empty())
         self.assertFalse(self.events)
 
+    def test_a_misjudged_voice_can_stop_but_not_command_or_approve(self):
+        for field, value in (("voiceprint_pass", False), ("is_non_speech_event", True)):
+            for text, stops in (("止めて。", True), ("停一下", True), ("はい", False), ("保存ボタンをクリックして", False)):
+                with self.subTest(field=field, text=text):
+                    worker = self.worker()
+                    worker.heard.text = text
+                    setattr(worker.heard, field, value)
+                    epoch = worker._speech_epoch
+                    worker._process_local_utterance(None, .1)
+                    self.assertEqual(worker._speech_epoch != epoch, stops)
+                    sent = [item["type"] for _, item in worker.out_q.queue]
+                    self.assertFalse({"text_input", "local_transcript"} & set(sent), sent)
+
     def test_side_talk_in_wake_mode_leaves_the_focus_alone(self):
         worker = self.worker()
         worker.heard.text, worker.listen_mode = "今天天气不错", "wake"
