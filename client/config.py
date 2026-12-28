@@ -39,7 +39,7 @@ def choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
 
 load_defaults()
 # Language of answers, speech output and on-screen text recognition.
-LANG = choice("QWENDIVE_LANG", "zh", ("zh", "ja"))
+LANG = choice("QWENDIVE_LANG", "ja", ("zh", "ja"))
 # Speech recognition may differ from the answer language.
 ASR_LANG = choice("QWENDIVE_ASR_LANG", LANG, ("zh", "en", "ja", "ko", "yue", "auto"))
 MODELS_DIR = resolve_models_dir()
