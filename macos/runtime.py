@@ -56,6 +56,9 @@ class LocalModel:
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
+        # Drafts from the model's own MTP head. Weights without one need QWENDIVE_MTP=0.
+        mtp = [] if os.environ.get("QWENDIVE_MTP", "1") == "0" else [
+            "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
         base = f"http://127.0.0.1:{port}"
         alias = "Qwen4-local"
         self.process = await asyncio.create_subprocess_exec(
@@ -64,7 +67,7 @@ class LocalModel:
             "-c", "8192", "-np", "1", "-b", "512", "-ub", "512", "--cache-ram", "0",
             # Halves a step on an M1 Max. Controls still come with exact positions from the AX tree.
             "--image-max-tokens", "1024",
-            "--no-warmup", "--reasoning", "off",
+            "--no-warmup", "--reasoning", "off", *mtp,
             env={"LLAMA_API_KEY": key, "HF_HUB_OFFLINE": "1", "PATH": "/usr/bin:/bin",
                  "HOME": str(Path.home()), "TMPDIR": os.getenv("TMPDIR", "/tmp")},
             stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL,
@@ -77,7 +80,7 @@ class LocalModel:
         deadline = asyncio.get_running_loop().time() + 120
         while asyncio.get_running_loop().time() < deadline:
             if self.process.returncode is not None:
-                raise RuntimeError(f"llama-server 加载失败，退出码 {self.process.returncode}，请检查权重与可用内存")
+                raise RuntimeError(f"llama-server 加载失败，退出码 {self.process.returncode}，请检查权重与可用内存。权重不含 MTP 时请设置 QWENDIVE_MTP=0")
             try:
                 response = await gateway._http.get(base + "/health", timeout=1)
             except (httpx.ConnectError, httpx.TimeoutException):
