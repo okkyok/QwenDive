@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 def run(check: bool, model: bool) -> None:
     from PyQt5 import QtCore, QtGui, QtWidgets
     from client import qwendive_app as qt
+    from client.config import LANG
 
     parser = qt.client_parser()
     parser.add_argument("--local", action="store_true", help="运行仓库内置网关与本地 llama.cpp")
@@ -36,7 +37,7 @@ def run(check: bool, model: bool) -> None:
     app = QtWidgets.QApplication(sys.argv[:1])
     app.setApplicationName("QwenDiveQt")
     app.setQuitOnLastWindowClosed(False)
-    QtGui.QFont.insertSubstitution("Microsoft YaHei UI", "PingFang SC")
+    QtGui.QFont.insertSubstitution("Microsoft YaHei UI", "Hiragino Sans" if LANG == "ja" else "PingFang SC")
     QtGui.QFont.insertSubstitution("Consolas", "Menlo")
     app.setWindowIcon(qt.make_qwendive_tray_icon())
     overlay = qt.QwenDiveOverlay()

@@ -85,6 +85,7 @@ from edge_audio import EdgeTranscript, LocalSenseVoiceEngine, LocalSileroVAD
 from local_shortcuts import launch_known_app, launch_local_app, prewarm_app_catalog, try_execute_local_shortcut, parse_open_request
 from feedback import FeedbackStore, feedback_signal, command_after_feedback
 from feedback_ui import FeedbackDialog
+from i18n import tr
 from stop_intent import is_stop_intent
 from memory_store import LocalMemoryStore
 from subtask_runner import BackgroundSubtaskRunner
@@ -1460,7 +1461,7 @@ class MinimalStopButton(QtWidgets.QPushButton):
         super().__init__(parent)
         self.setFixedSize(22, 22)
         self.setCursor(QtCore.Qt.PointingHandCursor)
-        self.setToolTip("停止 / 空闲时休眠回托盘 (Esc · 右键菜单)")
+        self.setToolTip(tr("停止 / 空闲时休眠回托盘 (Esc · 右键菜单)"))
         self._hover = False
 
     def enterEvent(self, ev):
@@ -2267,7 +2268,7 @@ class QwenDiveWorker(QtCore.QObject):
                                 )
                             elif mtype in ("callout", "callout_stream"):
                                 is_stream = (mtype == "callout_stream") or bool(msg.get("streaming", False))
-                                co_title = str(msg.get("title", "QwenDive"))
+                                co_title = tr(str(msg.get("title", "QwenDive")))
                                 co_txt = str(msg.get("text", ""))
                                 co_lane = str(msg.get("lane_id", ""))
                                 self.sig_callout.emit(
@@ -2454,12 +2455,14 @@ def make_qwendive_tray_icon(active: bool = False) -> QtGui.QIcon:
 class QwenDiveConsole(QtWidgets.QWidget):
     def __init__(self, on_toggle_active, on_enroll_vp, on_toggle_draw, on_recenter, on_quit):
         super().__init__()
-        self.setWindowTitle("QwenDive (千跃) · 后台控制台")
+        self.setWindowTitle(tr("QwenDive (千跃) · 后台控制台"))
         self.setWindowIcon(make_qwendive_tray_icon(False))
         self.resize(520, 350)
         self.setStyleSheet(
             "QWidget { background: #0B0F19; color: #E2E8F0; font-family: 'Microsoft YaHei UI'; }"
             "QPlainTextEdit { background: #111827; color: #CBD5E1; border: 1px solid #1E293B; border-radius: 8px; padding: 6px; font: 12px 'Consolas'; }"
+            "QCheckBox::indicator { width: 14px; height: 14px; border: 2px solid #94A3B8; border-radius: 4px; background: #0F172A; } "
+            "QCheckBox::indicator:checked { background: #38BDF8; border-color: #E0F2FE; } "
             "QPushButton { background: #1E293B; color: #F8FAFC; border: 1px solid #334155; border-radius: 8px; padding: 6px 11px; font: 600 11.5px 'Microsoft YaHei UI'; }"
             "QPushButton:hover { background: #334155; }"
         )
@@ -2468,16 +2471,16 @@ class QwenDiveConsole(QtWidgets.QWidget):
         lay.setSpacing(8)
 
         top = QtWidgets.QHBoxLayout()
-        hdr = QtWidgets.QLabel("QwenDive (千跃) · 桌面助手")
+        hdr = QtWidgets.QLabel(tr("QwenDive (千跃) · 桌面助手"))
         hdr.setStyleSheet("font: 700 13.5px 'Microsoft YaHei UI'; color: #38BDF8;")
-        self.badge = QtWidgets.QLabel("● 待机中 (已关麦/已关屏)")
+        self.badge = QtWidgets.QLabel(tr("● 待机中 (已关麦/已关屏)"))
         self.badge.setStyleSheet("font: 600 11.5px 'Microsoft YaHei UI'; color: #94A3B8;")
         top.addWidget(hdr)
         top.addStretch(1)
         top.addWidget(self.badge)
         lay.addLayout(top)
 
-        self.sub_info = QtWidgets.QLabel("端侧引擎：SenseVoice-int8 · CAM++ 声纹锁 · UIA 控件树 · 本地 SQLite 记忆")
+        self.sub_info = QtWidgets.QLabel(tr("端侧引擎：SenseVoice-int8 · CAM++ 声纹锁 · UIA 控件树 · 本地 SQLite 记忆"))
         self.sub_info.setStyleSheet("font: 11px 'Microsoft YaHei UI'; color: #64748B;")
         lay.addWidget(self.sub_info)
 
@@ -2487,32 +2490,32 @@ class QwenDiveConsole(QtWidgets.QWidget):
 
         if IS_MAC:
             self.command_box = QtWidgets.QLineEdit()
-            self.command_box.setPlaceholderText("唤醒后输入指令，按回车发送。可随时输入“停一下”或“不对，换成右边”。")
+            self.command_box.setPlaceholderText(tr("唤醒后输入指令，按回车发送。可随时输入“停一下”或“不对，换成右边”。"))
             self.command_box.setStyleSheet("QLineEdit { padding:9px; border:1px solid #334155; border-radius:8px; }")
             lay.addWidget(self.command_box)
             options = QtWidgets.QHBoxLayout()
-            self.text_only = QtWidgets.QCheckBox("仅文字输入（关麦）")
-            self.guide = QtWidgets.QCheckBox("仅画圈指路")
-            self.strict = QtWidgets.QCheckBox("每步确认")
+            self.text_only = QtWidgets.QCheckBox(tr("仅文字输入（关麦）"))
+            self.guide = QtWidgets.QCheckBox(tr("仅画圈指路"))
+            self.strict = QtWidgets.QCheckBox(tr("每步确认"))
             for option in (self.text_only, self.guide, self.strict):
                 options.addWidget(option)
             lay.addLayout(options)
 
         row = QtWidgets.QHBoxLayout()
-        self.btn_toggle = QtWidgets.QPushButton("🎙️ 唤醒 QwenDive")
+        self.btn_toggle = QtWidgets.QPushButton(tr("🎙️ 唤醒 QwenDive"))
         self.btn_toggle.setStyleSheet("background:#0284C7; color:#FFFFFF; border:none; border-radius:8px; padding:6px 13px; font:600 12px 'Microsoft YaHei UI';")
         self.btn_toggle.clicked.connect(on_toggle_active)
 
-        self.btn_vp = QtWidgets.QPushButton("🔇 语音回复:关(默认)")
+        self.btn_vp = QtWidgets.QPushButton(tr("🔇 语音回复:关(默认)"))
         self.btn_vp.clicked.connect(on_enroll_vp)
 
-        btn_draw = QtWidgets.QPushButton("✏️ 屏幕画笔 (⌥D)" if IS_MAC else "✏️ 屏幕画笔 (Alt+D)")
+        btn_draw = QtWidgets.QPushButton(tr("✏️ 屏幕画笔 (⌥D)" if IS_MAC else "✏️ 屏幕画笔 (Alt+D)"))
         btn_draw.clicked.connect(on_toggle_draw)
 
-        btn_center = QtWidgets.QPushButton("🎯 居中")
+        btn_center = QtWidgets.QPushButton(tr("🎯 居中"))
         btn_center.clicked.connect(on_recenter)
 
-        btn_quit = QtWidgets.QPushButton("✕ 退出")
+        btn_quit = QtWidgets.QPushButton(tr("✕ 退出"))
         btn_quit.setStyleSheet("background:#DC2626; color:#FFFFFF; border:none; border-radius:8px; padding:6px 12px; font:600 12px 'Microsoft YaHei UI';")
         btn_quit.clicked.connect(on_quit)
 
@@ -2522,14 +2525,14 @@ class QwenDiveConsole(QtWidgets.QWidget):
 
     def set_active_ui(self, active: bool):
         if active:
-            self.badge.setText("● 已唤醒 (本地语音+2卡大脑)")
+            self.badge.setText(tr("● 已唤醒 (本地语音+2卡大脑)"))
             self.badge.setStyleSheet("font: 600 11.5px 'Microsoft YaHei UI'; color: #34D399;")
-            self.btn_toggle.setText("💤 休眠关麦")
+            self.btn_toggle.setText(tr("💤 休眠关麦"))
             self.btn_toggle.setStyleSheet("background:#475569; color:#FFFFFF; border:none; border-radius:8px; padding:6px 13px; font:600 12px 'Microsoft YaHei UI';")
         else:
-            self.badge.setText("● 待机中 (已关麦/已关屏)")
+            self.badge.setText(tr("● 待机中 (已关麦/已关屏)"))
             self.badge.setStyleSheet("font: 600 11.5px 'Microsoft YaHei UI'; color: #94A3B8;")
-            self.btn_toggle.setText("🎙️ 唤醒 QwenDive")
+            self.btn_toggle.setText(tr("🎙️ 唤醒 QwenDive"))
             self.btn_toggle.setStyleSheet("background:#0284C7; color:#FFFFFF; border:none; border-radius:8px; padding:6px 13px; font:600 12px 'Microsoft YaHei UI';")
 
     def showEvent(self, ev):
@@ -2541,6 +2544,7 @@ class QwenDiveConsole(QtWidgets.QWidget):
         self.hide()
 
     def append_log(self, msg: str):
+        msg = tr(msg)
         ts = time.strftime("%H:%M:%S")
         self.log_box.appendPlainText(f"[{ts}] {msg}")
 
@@ -2584,7 +2588,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         pl.setContentsMargins(14, 0, 5, 0)
         pl.setSpacing(10)
 
-        self.status_lbl = QtWidgets.QLabel("聆听中")
+        self.status_lbl = QtWidgets.QLabel(tr("聆听中"))
         self.status_lbl.setStyleSheet(
             "color: #F8FAFC; font: 600 12.5px 'Microsoft YaHei UI'; border: none; background: transparent;"
         )
@@ -2604,12 +2608,12 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         al = QtWidgets.QHBoxLayout(self.approval_bar)
         al.setContentsMargins(12, 4, 8, 4)
         al.setSpacing(8)
-        self.approval_lbl = QtWidgets.QLabel("确认执行？")
+        self.approval_lbl = QtWidgets.QLabel(tr("确认执行？"))
         self.approval_lbl.setStyleSheet("color: #FDE68A; font: 600 12px 'Microsoft YaHei UI'; border: none;")
-        b_ok = QtWidgets.QPushButton("批准")
+        b_ok = QtWidgets.QPushButton(tr("批准"))
         b_ok.setStyleSheet("background:#22C55E; color:#052E16; font:bold 11.5px 'Microsoft YaHei UI'; border-radius:9px; padding:3px 10px; border:none;")
         b_ok.clicked.connect(lambda: self._decide(True))
-        b_no = QtWidgets.QPushButton("拒绝")
+        b_no = QtWidgets.QPushButton(tr("拒绝"))
         b_no.setStyleSheet("background:#334155; color:#F8FAFC; font:bold 11.5px 'Microsoft YaHei UI'; border-radius:9px; padding:3px 10px; border:none;")
         b_no.clicked.connect(lambda: self._decide(False))
         al.addWidget(self.approval_lbl)
@@ -2678,50 +2682,50 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         tts_str = "语音播报:开" if self.worker.voice_reply_enabled else "静音"
         mic_str = "耳机模式" if self.worker.duplex_always_listen else "防回声"
         self.console.sub_info.setText(
-            f"自动并发:{self.worker.active_lanes_count}/{self.worker.max_lanes}路 · {tts_str} · {mic_str} · 声纹:{vp_str} · 记忆:{self.worker.memory.count()}条"
+            tr(f"自动并发:{self.worker.active_lanes_count}/{self.worker.max_lanes}路 · {tts_str} · {mic_str} · 声纹:{vp_str} · 记忆:{self.worker.memory.count()}条")
         )
 
     def _setup_tray(self):
         self.tray = QtWidgets.QSystemTrayIcon(self._icon_standby, self)
-        self.tray.setToolTip("QwenDive (千跃) · 待机中 (默认不说话 · 左键点击唤醒)")
+        self.tray.setToolTip(tr("QwenDive (千跃) · 待机中 (默认不说话 · 左键点击唤醒)"))
         tmenu = QtWidgets.QMenu()
         tmenu.setStyleSheet(
             "QMenu { background: #11131A; color: #F1F5F9; border: 1px solid #334155; border-radius: 8px; padding: 4px; font: 12px 'Microsoft YaHei UI'; }"
             "QMenu::item { padding: 6px 14px; border-radius: 5px; }"
             "QMenu::item:selected { background: #1E293B; }"
         )
-        self._tray_wake_act = tmenu.addAction("🎙️ 唤醒 QwenDive (开启语音与画面)")
+        self._tray_wake_act = tmenu.addAction(tr("🎙️ 唤醒 QwenDive (开启语音与画面)"))
         self._tray_wake_act.triggered.connect(self.toggle_session)
-        tmenu.addAction("✏️ 屏幕画笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕画笔圈选 (Alt+D)").triggered.connect(self.toggle_draw_mode)
-        tmenu.addAction("🎯 悬浮球回顶部居中").triggered.connect(self.recenter_top)
-        tmenu.addAction("📊 打开后台控制台").triggered.connect(self._show_console)
-        tmenu.addAction("本机反馈记录…").triggered.connect(self._show_feedback)
+        tmenu.addAction(tr("✏️ 屏幕画笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕画笔圈选 (Alt+D)")).triggered.connect(self.toggle_draw_mode)
+        tmenu.addAction(tr("🎯 悬浮球回顶部居中")).triggered.connect(self.recenter_top)
+        tmenu.addAction(tr("📊 打开后台控制台")).triggered.connect(self._show_console)
+        tmenu.addAction(tr("本机反馈记录…")).triggered.connect(self._show_feedback)
         tmenu.addSeparator()
-        self._tray_tts_act = tmenu.addAction("🔇 语音播报：已关闭(默认不说话 · 点此开启)")
+        self._tray_tts_act = tmenu.addAction(tr("🔇 语音播报：已关闭(默认不说话 · 点此开启)"))
         self._tray_tts_act.triggered.connect(self._toggle_voice_reply)
         self._tray_duplex_act = tmenu.addAction(
-            f"🎧 耳机模式：{'已开启(播报时免锁麦)' if self.worker.duplex_always_listen else '已关闭(防扬声器回声)'}"
+            tr(f"🎧 耳机模式：{'已开启(播报时免锁麦)' if self.worker.duplex_always_listen else '已关闭(防扬声器回声)'}")
         )
         self._tray_duplex_act.triggered.connect(self._toggle_duplex_mic)
-        self._tray_lanes_act = tmenu.addAction(f"🔀 自动并发上限：{self.worker.max_lanes} 路 (自动按需扩容)")
+        self._tray_lanes_act = tmenu.addAction(tr(f"🔀 自动并发上限：{self.worker.max_lanes} 路 (自动按需扩容)"))
         self._tray_lanes_act.triggered.connect(self._cycle_max_lanes)
-        self._tray_listen_act = tmenu.addAction("🧠 触发模式：智能辨别 (点此切换)")
+        self._tray_listen_act = tmenu.addAction(tr("🧠 触发模式：智能辨别 (点此切换)"))
         self._tray_listen_act.triggered.connect(self._cycle_listen_mode)
-        self._tray_vp_act = tmenu.addAction(f"🔐 自适应声纹：{self.worker.edge_asr.voiceprint.status_label}")
+        self._tray_vp_act = tmenu.addAction(tr(f"🔐 自适应声纹：{self.worker.edge_asr.voiceprint.status_label}"))
         self._tray_vp_act.triggered.connect(self.worker.toggle_adaptive_voiceprint)
-        tmenu.addAction("🔄 重置自适应声纹").triggered.connect(self.worker.reset_adaptive_voiceprint)
-        self._tray_ann_act = tmenu.addAction("⭕ 仅画圈指路 (不碰鼠标)")
+        tmenu.addAction(tr("🔄 重置自适应声纹")).triggered.connect(self.worker.reset_adaptive_voiceprint)
+        self._tray_ann_act = tmenu.addAction(tr("⭕ 仅画圈指路 (不碰鼠标)"))
         self._tray_ann_act.triggered.connect(self._toggle_annotate)
         if IS_MAC:
-            tmenu.addAction("申请屏幕录制权限…").triggered.connect(lambda: mac.native("requestScreen"))
-            tmenu.addAction("申请辅助功能权限…").triggered.connect(lambda: mac.native("requestAX"))
+            tmenu.addAction(tr("申请屏幕录制权限…")).triggered.connect(lambda: mac.native("requestScreen"))
+            tmenu.addAction(tr("申请辅助功能权限…")).triggered.connect(lambda: mac.native("requestAX"))
         elif is_client_admin():
-            adm_act = tmenu.addAction("🛡️ 权限：管理员模式（可控制管理员窗口）")
+            adm_act = tmenu.addAction(tr("🛡️ 权限：管理员模式（可控制管理员窗口）"))
             adm_act.setEnabled(False)
         else:
-            tmenu.addAction("🛡️ 以管理员身份重启（控制管理员/游戏平台窗口）").triggered.connect(self.relaunch_as_admin)
+            tmenu.addAction(tr("🛡️ 以管理员身份重启（控制管理员/游戏平台窗口）")).triggered.connect(self.relaunch_as_admin)
         tmenu.addSeparator()
-        tmenu.addAction("✕ 退出 QwenDive").triggered.connect(self.quit_app)
+        tmenu.addAction(tr("✕ 退出 QwenDive")).triggered.connect(self.quit_app)
         self.tray.setContextMenu(tmenu)
         self.tray.activated.connect(self._on_tray_activated)
         self.tray.show()
@@ -2731,16 +2735,16 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         if not self.worker.voice_reply_enabled:
             self.worker.speaker.stop()
         self._tray_tts_act.setText(
-            "🔊 语音播报：已开启 (点此切回静音)" if self.worker.voice_reply_enabled else "🔇 语音播报：已关闭(默认不说话 · 点此开启)"
+            tr("🔊 语音播报：已开启 (点此切回静音)" if self.worker.voice_reply_enabled else "🔇 语音播报：已关闭(默认不说话 · 点此开启)")
         )
-        self.console.btn_vp.setText("🔊 语音回复:开" if self.worker.voice_reply_enabled else "🔇 语音回复:关(默认)")
+        self.console.btn_vp.setText(tr("🔊 语音回复:开" if self.worker.voice_reply_enabled else "🔇 语音回复:关(默认)"))
         self._refresh_sub_info()
         self.console.append_log("🔊 已开启 QwenDive 语音播报。" if self.worker.voice_reply_enabled else "🔇 已切回默认静音模式（QwenDive 不说话，仅文字+动作）。")
 
     def _toggle_duplex_mic(self):
         self.worker.duplex_always_listen = not self.worker.duplex_always_listen
         self._tray_duplex_act.setText(
-            f"🎧 耳机模式：{'已开启(播报时免锁麦)' if self.worker.duplex_always_listen else '已关闭(防扬声器回声)'}"
+            tr(f"🎧 耳机模式：{'已开启(播报时免锁麦)' if self.worker.duplex_always_listen else '已关闭(防扬声器回声)'}")
         )
         self._refresh_sub_info()
         self.console.append_log(
@@ -2755,7 +2759,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else 8
         self.worker.max_lanes = nxt
         self.worker.enqueue({"type": "config", "max_lanes": nxt})
-        self._tray_lanes_act.setText(f"🔀 自动并发上限：{nxt} 路 (自动按需扩容)")
+        self._tray_lanes_act.setText(tr(f"🔀 自动并发上限：{nxt} 路 (自动按需扩容)"))
         self._refresh_sub_info()
         self.console.append_log(f"🔀 已调整并发上限 -> {nxt} 路（默认自动按需扩容）")
         if self.worker.is_active:
@@ -2764,7 +2768,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
     def _on_lanes_update(self, active_count: int, max_lanes: int, lanes: list):
         self.worker.active_lanes_count = active_count
         self.worker.max_lanes = max_lanes
-        self._tray_lanes_act.setText(f"🔀 自动并发上限：{max_lanes} 路 (自动按需扩容)")
+        self._tray_lanes_act.setText(tr(f"🔀 自动并发上限：{max_lanes} 路 (自动按需扩容)"))
         self._refresh_sub_info()
 
     def set_session_active(self, active: bool):
@@ -2774,8 +2778,8 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             self.overlay.show()
             self.recenter_top()
             self.tray.setIcon(self._icon_active)
-            self.tray.setToolTip("QwenDive (千跃) · 语音操控中 (左键点击休眠关麦)")
-            self._tray_wake_act.setText("💤 休眠回托盘 (关闭麦克风与录屏)")
+            self.tray.setToolTip(tr("QwenDive (千跃) · 语音操控中 (左键点击休眠关麦)"))
+            self._tray_wake_act.setText(tr("💤 休眠回托盘 (关闭麦克风与录屏)"))
             self.console.set_active_ui(True)
             self.console.append_log("已唤醒 QwenDive：端侧 SenseVoice + 2-GPU Qwen4 大脑就绪。")
         else:
@@ -2785,8 +2789,8 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             self.overlay.hide()
             self.hide()
             self.tray.setIcon(self._icon_standby)
-            self.tray.setToolTip("QwenDive (千跃) · 待机中 (已关麦/已关屏 · 左键点击唤醒)")
-            self._tray_wake_act.setText("🎙️ 唤醒 QwenDive (开启语音与画面)")
+            self.tray.setToolTip(tr("QwenDive (千跃) · 待机中 (已关麦/已关屏 · 左键点击唤醒)"))
+            self._tray_wake_act.setText(tr("🎙️ 唤醒 QwenDive (开启语音与画面)"))
             self.console.set_active_ui(False)
             self.console.append_log("已休眠回右下角托盘：麦克风句柄已关闭，录屏已停止。")
 
@@ -2811,7 +2815,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             self._on_caption(f"✏️ 已圈选({n_strokes}笔) · 请直接说话")
 
     def _on_vp_status(self, ok: bool, msg: str):
-        self._tray_vp_act.setText(f"🔐 自适应声纹：{msg}")
+        self._tray_vp_act.setText(tr(f"🔐 自适应声纹：{msg}"))
         self._refresh_sub_info()
 
     def _on_tray_activated(self, reason):
@@ -2848,13 +2852,13 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         self.orb.state = "listening"
         self.overlay.set_state("listening")
         self.console.append_log(f"[已忽略 · {reason}] {text}")
-        self.status_lbl.setText(f"已忽略({reason[:9]})")
+        self.status_lbl.setText(tr(f"已忽略({reason[:9]})"))
         self.pill.adjustSize()
         QtCore.QTimer.singleShot(1100, self._restore_listening_label)
 
     def _restore_listening_label(self):
-        if self.worker.is_active and self.orb.state == "listening" and self.status_lbl.text().startswith("已忽略"):
-            self.status_lbl.setText("聆听中")
+        if self.worker.is_active and self.orb.state == "listening" and self.status_lbl.text().startswith(tr("已忽略")):
+            self.status_lbl.setText(tr("聆听中"))
             self.pill.adjustSize()
 
     def _toggle_annotate(self):
@@ -2864,7 +2868,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         self.worker.enqueue({"type": "config", "annotate_only": self.worker.annotate_only})
         if IS_MAC:
             self.console.guide.setChecked(self.worker.annotate_only)
-        self._tray_ann_act.setText("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)")
+        self._tray_ann_act.setText(tr("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)"))
         self._on_caption("仅画圈指路" if self.worker.annotate_only else "聆听中")
 
     def quit_app(self):
@@ -2920,26 +2924,26 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             "QMenu::item { padding: 6px 14px; border-radius: 5px; }"
             "QMenu::item:selected { background: #1E293B; }"
         )
-        act_sleep = menu.addAction("💤 休眠回托盘 (关闭麦克风与录屏)")
-        act_draw = menu.addAction("✏️ 屏幕红笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕红笔圈选 (Alt+D)")
-        act_center = menu.addAction("🎯 回到顶部居中")
-        act_console = menu.addAction("📊 打开后台控制台")
-        act_feedback = menu.addAction("本机反馈记录…")
+        act_sleep = menu.addAction(tr("💤 休眠回托盘 (关闭麦克风与录屏)"))
+        act_draw = menu.addAction(tr("✏️ 屏幕红笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕红笔圈选 (Alt+D)"))
+        act_center = menu.addAction(tr("🎯 回到顶部居中"))
+        act_console = menu.addAction(tr("📊 打开后台控制台"))
+        act_feedback = menu.addAction(tr("本机反馈记录…"))
         menu.addSeparator()
-        act_tts = menu.addAction("🔊 关闭语音播报(切回静音)" if self.worker.voice_reply_enabled else "🔇 开启语音播报(默认静音)")
-        act_duplex = menu.addAction("🎧 关闭耳机模式" if self.worker.duplex_always_listen else "🎧 开启耳机模式(边听边问)")
-        act_lanes = menu.addAction(f"🔀 自动并发上限：{self.worker.max_lanes} 路 → 调整(8/6/4/2)")
+        act_tts = menu.addAction(tr("🔊 关闭语音播报(切回静音)" if self.worker.voice_reply_enabled else "🔇 开启语音播报(默认静音)"))
+        act_duplex = menu.addAction(tr("🎧 关闭耳机模式" if self.worker.duplex_always_listen else "🎧 开启耳机模式(边听边问)"))
+        act_lanes = menu.addAction(tr(f"🔀 自动并发上限：{self.worker.max_lanes} 路 → 调整(8/6/4/2)"))
         act_listen = menu.addAction(
-            {"smart": "🧠 触发：智能辨别 → 切唤醒词", "wake": "🔔 触发：唤醒词 → 切自由全听", "always": "⚡ 触发：自由全听 → 切智能辨别"}[self.worker.listen_mode]
+            tr({"smart": "🧠 触发：智能辨别 → 切唤醒词", "wake": "🔔 触发：唤醒词 → 切自由全听", "always": "⚡ 触发：自由全听 → 切智能辨别"}[self.worker.listen_mode])
         )
-        act_vp = menu.addAction(f"🔐 自适应声纹({self.worker.edge_asr.voiceprint.status_label}) · 点击开关")
-        act_ann = menu.addAction("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)")
-        act_safe = menu.addAction("🛡️ 切回智能安全" if self.worker.safety_mode == "strict" else "🛡️ 切为每步确认")
+        act_vp = menu.addAction(tr(f"🔐 自适应声纹({self.worker.edge_asr.voiceprint.status_label}) · 点击开关"))
+        act_ann = menu.addAction(tr("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)"))
+        act_safe = menu.addAction(tr("🛡️ 切回智能安全" if self.worker.safety_mode == "strict" else "🛡️ 切为每步确认"))
         act_admin = None
         if not IS_MAC and not is_client_admin():
-            act_admin = menu.addAction("🛡️ 以管理员身份重启（支持控制管理员窗口）")
+            act_admin = menu.addAction(tr("🛡️ 以管理员身份重启（支持控制管理员窗口）"))
         menu.addSeparator()
-        act_quit = menu.addAction("✕ 退出 QwenDive")
+        act_quit = menu.addAction(tr("✕ 退出 QwenDive"))
 
         chosen = menu.exec_(gpos)
         if chosen == act_sleep:
@@ -3017,7 +3021,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         self.pill.adjustSize()
 
     def _on_caption(self, cap: str):
-        full = cap.strip()
+        full = tr(cap.strip())
         short = full if len(full) <= 22 else (full[:21] + "…")
         self.status_lbl.setText(short)
         self.status_lbl.setToolTip(full)
@@ -3029,7 +3033,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         self.overlay.set_rms(r)
 
     def _on_approval(self, summary: str):
-        self.approval_lbl.setText(f"确认：{summary[:20]}？")
+        self.approval_lbl.setText(tr(f"确认：{summary[:20]}？"))
         self.approval_bar.show()
         self._sync_height_only()
         self.console.append_log(f"[安全确认] {summary}")
@@ -3105,8 +3109,8 @@ def main() -> None:
         overlay.hide()
         head.hide()
         head.tray.showMessage(
-            "QwenDive (千跃) 已在右下角待机",
-            "默认已关麦关屏（0隐私占用）。左键单击右下角云朵图标唤醒，Alt+D 可屏幕红笔圈选。",
+            tr("QwenDive (千跃) 已在右下角待机"),
+            tr("默认已关麦关屏（0隐私占用）。左键单击右下角云朵图标唤醒，Alt+D 可屏幕红笔圈选。"),
             QtWidgets.QSystemTrayIcon.Information,
             3500,
         )

@@ -35,7 +35,7 @@ To stop, say or type “停一下” or “stop”, press Esc twice, or move the
 
 ## Japanese
 
-This fork defaults to `QWENDIVE_LANG=ja`: Japanese speech recognition, answers, speech and screen text recognition. Set `zh` for the original behavior. `QWENDIVE_ASR_LANG` overrides recognition alone (`zh`, `en`, `ja`, `ko`, `yue` or `auto`). Say “アシスタント” as the wake word and “止めて” or “ちょっと待って” to stop. The menus are still in Chinese.
+This fork defaults to `QWENDIVE_LANG=ja`: Japanese speech recognition, answers, speech and screen text recognition. Set `zh` for the original behavior. `QWENDIVE_ASR_LANG` overrides recognition alone (`zh`, `en`, `ja`, `ko`, `yue` or `auto`). Say “アシスタント” as the wake word and “止めて” or “ちょっと待って” to stop. The interface text is translated in `client/i18n.py`.
 
 ## Privacy and the gateway certificate
 

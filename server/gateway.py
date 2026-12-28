@@ -88,6 +88,7 @@ else:
     from windows_skills import build_windows_skill_hint
 
 from client.config import LANG
+from client.i18n import tr
 from client.stop_intent import is_stop_intent
 
 SYSTEM2_VLLM_URL = os.environ.get("QWENDIVE_VLLM_URL", "http://127.0.0.1:8145/v1").rstrip("/")
@@ -387,17 +388,6 @@ def _localize_prompt(prompt: str) -> str:
                      ("Respond in Chinese", "Respond in Japanese")):
         prompt = prompt.replace(old, new)
     return prompt + JA_ANSWERS
-
-
-# Fixed phrases the gateway speaks itself. A Japanese voice cannot read the Chinese ones.
-JA_PHRASES = {
-    "输入已发送，暂时无法从屏幕确认结果。": "入力は送りましたが、結果を画面で確認できませんでした。",
-    "还没拿到桌面画面，请稍试一下。": "まだ画面を取得できていません。少し待ってからもう一度お試しください。",
-    "这步没解析出来，你可以换种说法告诉我。": "うまく理解できませんでした。別の言い方で教えてください。",
-    "好的，已取消。": "わかりました。キャンセルしました。",
-    "操作已暂停。": "操作を一時停止しました。",
-    "步骤有点多，我先停一下，你可以直接告诉我接下来做什么。": "手順が多いので一度止まります。次に何をするか教えてください。",
-}
 
 
 def _normalize_actions(raw_actions: Any) -> list[dict[str, Any]]:
@@ -810,9 +800,7 @@ class NativeSkydiveSession:
     async def speak(self, turn_id: int, text: str) -> None:
         if self.closed or turn_id != self.turn_id or not text.strip():
             return
-        if LANG == "ja":
-            text = JA_PHRASES.get(text, text)
-        clean_txt = re.sub(r"[`*_#\[\]<>|~]+", "", text).strip()
+        clean_txt = re.sub(r"[`*_#\[\]<>|~]+", "", tr(text)).strip()
         if not clean_txt:
             return
         await self.send_json({"type": "state", "state": "speaking", "caption": clean_txt})
@@ -1146,7 +1134,7 @@ class NativeSkydiveSession:
                 stuck_hint = str(exc)
                 if rejected >= 2:
                     await self.send_json({"type": "quality_event", "outcome": "unverified"})
-                    await self.speak(turn_id, f"{'一時停止しました。' if LANG == 'ja' else '已暂停。'}{stuck_hint}")
+                    await self.speak(turn_id, f"已暂停。{stuck_hint}")
                     return
                 await asyncio.sleep(0.15)
                 continue
@@ -1249,8 +1237,7 @@ class NativeSkydiveSession:
                     self.pending_approval_ok = False
                     summary = " → ".join(str(a.get("label") or a.get("act")) for a in exec_actions[:3])
                     await self.send_json({"type": "approval_request", "summary": summary, "sensitive": sensitive})
-                    await self.speak(turn_id, f"確認が必要な操作です：{summary}。実行しますか？"
-                                     if LANG == "ja" else f"涉及敏感操作：{summary}，确认执行吗？")
+                    await self.speak(turn_id, f"涉及敏感操作：{summary}，确认执行吗？")
                     try:
                         await asyncio.wait_for(ev.wait(), timeout=25.0)
                     except asyncio.TimeoutError:

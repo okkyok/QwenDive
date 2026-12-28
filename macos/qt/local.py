@@ -57,7 +57,7 @@ CLAIM = re.compile(r"(?:已经?|正在|帮你|为你)[^，。]{0,8}?(?:打开|�
 GUIDE_PROMPT = ("\nANNOTATE ONLY. Use only annotate or callout. No input. Nothing will be opened, clicked or typed, "
                 "so never say you did or are doing it. Say where the user should click.")
 GUIDE_ONLY, NOT_DONE = (
-    "今は指し示すだけのモードなので操作しません。「仅画圈指路」のチェックを外してから、もう一度言ってください。",
+    "今は指し示すだけのモードなので操作しません。「指し示すだけ」のチェックを外してから、もう一度言ってください。",
     "操作する対象が見つからず、実行しませんでした。もう少し具体的に言ってください。",
 ) if LANG == "ja" else (
     "当前是仅画圈模式，不会动手。取消勾选「仅画圈指路」后再说一次。",

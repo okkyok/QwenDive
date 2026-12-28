@@ -1,10 +1,14 @@
 """Japanese speech, routing and approval. No microphone or model."""
+import ast
 import os
+from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
 
 from client.edge_audio import clean_transcript
+from client.i18n import JA, to_japanese
 from client.stop_intent import is_stop_intent
 from server import gateway
 from server.approval import voice_decision
@@ -107,11 +111,46 @@ class LanguageSettingTests(unittest.TestCase):
         self.assertEqual(self.load(code, QWENDIVE_LANG="ja", QWENDIVE_ASR_LANG="auto").stdout.split(), ["ja", "auto"])
         self.assertIn("QWENDIVE_ASR_LANG", self.load(code, QWENDIVE_ASR_LANG="fr").stderr)
 
-    def test_every_fixed_phrase_is_still_spoken_somewhere(self):
-        source = open(gateway.__file__, encoding="utf8").read()
-        for phrase in gateway.JA_PHRASES:
-            with self.subTest(phrase=phrase):
-                self.assertGreaterEqual(source.count(phrase), 2)
+
+
+class InterfaceTests(unittest.TestCase):
+    """Every string that reaches the interface needs an entry in client/i18n.py."""
+    SHOWN = {"tr", "append_log", "speak", "_on_caption", "map"}
+    INTERNAL = {"千跃，"}
+
+    def shown(self, path):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = getattr(func, "attr", getattr(func, "id", ""))
+            if name == "emit" and getattr(func.value, "attr", "") in ("sig_log", "sig_caption", "sig_state") \
+                    or name in self.SHOWN:
+                parts = [part for arg in node.args for part in ast.walk(arg)]
+                nested = {id(v) for part in parts if isinstance(part, ast.JoinedStr) for v in part.values}
+                for part in parts:
+                    if isinstance(part, ast.JoinedStr):
+                        yield part.lineno, "".join(v.value if isinstance(v, ast.Constant) else "7" for v in part.values)
+                    elif isinstance(part, ast.Constant) and isinstance(part.value, str) and id(part) not in nested:
+                        yield part.lineno, part.value
+
+    def test_every_shown_string_is_translated(self):
+        root = Path(gateway.__file__).resolve().parents[1]
+        for name in ("client/qwendive_app.py", "client/feedback_ui.py", "server/gateway.py", "macos/qt/launch.py"):
+            for line, text in self.shown(root / name):
+                if re.search(r"[\u4e00-\u9fff]", text) and text not in self.INTERNAL:
+                    with self.subTest(file=name, line=line, text=text):
+                        self.assertNotEqual(to_japanese(text), text)
+
+    def test_placeholders_match(self):
+        for source, target in JA.items():
+            with self.subTest(source=source):
+                self.assertEqual(source.count("{}"), target.count("{}"))
+
+    def test_inserted_text_and_unknown_text(self):
+        self.assertEqual(to_japanese("屏幕采集暂停：屏幕采集超时"), "画面の取得を一時停止：画面の取得が時間切れになりました")
+        self.assertEqual(to_japanese("青いボタンです。"), "青いボタンです。")
+        self.assertEqual(to_japanese("確認 {x}"), "確認 {x}")
 
 
 if __name__ == "__main__":

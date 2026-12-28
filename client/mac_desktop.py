@@ -21,9 +21,11 @@ from PyQt5 import QtCore
 
 if __package__:
     from .config import LANG
+    from .i18n import tr
     from .win_ocr import _norm_ocr_text, find_text_center
 else:
     from config import LANG
+    from i18n import tr
     from win_ocr import _norm_ocr_text, find_text_center
 
 # Key names -> Windows virtual keys, as in qwendive_app.py, plus Mac names and punctuation.
@@ -449,7 +451,7 @@ class MacSpeaker(QtCore.QObject):
             return
         self.timer.stop()
         try:
-            native("speak" if text else "silence", text=text, lang="ja-JP" if LANG == "ja" else "zh-CN")
+            native("speak" if text else "silence", text=tr(text), lang="ja-JP" if LANG == "ja" else "zh-CN")
         except RuntimeError as exc:
             self.error.emit(f"语音播报失败：{exc}")
             self.changed(False)
