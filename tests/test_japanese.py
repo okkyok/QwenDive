@@ -1,0 +1,118 @@
+"""Japanese speech, routing and approval. No microphone or model."""
+import os
+import subprocess
+import sys
+import unittest
+
+from client.edge_audio import clean_transcript
+from client.stop_intent import is_stop_intent
+from server import gateway
+from server.approval import voice_decision
+from server.utterance import parse_request
+
+
+class JapaneseStopTests(unittest.TestCase):
+    def test_direct_commands(self):
+        for text in (
+            "止めて", "とめて", "待って", "ちょっと待って", "ちょっと、待って。", "やめて", "中止して", "キャンセルして",
+            "一時停止", "ストップ", "ストップ！", "停止して", "止まって", "止まれ", "やめろ", "待ってください", "お待ちください",
+            "今すぐ止めて", "操作を止めて", "今の操作をキャンセルして", "全部止めて", "もうやめて", "もういいです", "動かないで",
+            "触らないで", "何もしないで", "クリックしないでください", "マウスを動かさないで", "アシスタント、止めて",
+            "違う、止めて", "止めて、違うボタンだよ", "止めて止めて", "止 め て", "動くな", "待ってよ", "ねえ、ちょっと待って",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(is_stop_intent(text))
+
+    def test_other_requests_are_not_stops(self):
+        for text in (
+            "音楽を止めて", "動画を一時停止して", "サブスクリプションをキャンセルして", "予約をキャンセルして", "停止ボタンを押して",
+            "キャンセルボタンを囲んで", "「止めて」と入力して", "止めてと入力して", "止めて、と入力して", "ストップウォッチを開いて",
+            "待ってと書いて", "なぜ止まったの", "止め方を教えて", "キャンセルの方法は", "待っている人を検索して", "止めないで", "もう一度",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(is_stop_intent(text))
+                self.assertFalse(is_stop_intent(text, partial=True))
+
+    def test_partial_fragments_wait_for_the_final_transcript(self):
+        for text in ("止めて", "待って", "やめて", "キャンセル", "キャンセルして", "停止", "一時停止", "ストップ", "何もしないで"):
+            with self.subTest(text=text):
+                self.assertFalse(is_stop_intent(text, partial=True))
+                self.assertTrue(is_stop_intent(text))
+        for text in ("ちょっと待って", "今すぐ止めて", "止めてください", "止めて止めて"):
+            with self.subTest(text=text):
+                self.assertTrue(is_stop_intent(text, partial=True))
+
+
+class JapaneseRoutingTests(unittest.TestCase):
+    def test_kinds(self):
+        for kind, texts in {
+            "action": ("右のボタンを囲んで", "Safariを開いて", "保存ボタンをクリックしてください", "これを閉じてくれますか",
+                       "どこかをクリックして", "ブラウザで猫を検索して", "下にスクロール"),
+            "question": ("これは何ですか", "保存ボタンはどこ", "この画面を説明して", "使い方を教えて", "どういう意味？"),
+            "correction": ("違う、右のボタン", "左じゃなくて右", "もっと右", "いや、隣のボタンを押して"),
+            "literal": ("こんにちはと入力して", "「違う」と書いて"),
+            "unclear": ("そのまま",),
+        }.items():
+            for text in texts:
+                with self.subTest(text=text):
+                    self.assertEqual(parse_request(text).kind, kind)
+
+    def test_search(self):
+        request = parse_request("このページで「猫 動画」を検索して")
+        self.assertEqual((request.kind, request.query, request.current_view), ("search", "猫 動画", True))
+        self.assertEqual(parse_request("天気を調べてください").query, "天気")
+
+
+class JapaneseApprovalTests(unittest.TestCase):
+    def test_only_explicit_answers_decide(self):
+        for text in ("はい", "はい。", "実行して", "はい、実行してください", "承認します", "はい、お願いします"):
+            with self.subTest(text=text):
+                self.assertIs(voice_decision(text), True)
+        for text in ("いいえ", "だめ", "ダメです", "違う", "実行しないで", "いいえ、しないでください", "やめて", "キャンセル", "待って"):
+            with self.subTest(text=text):
+                self.assertIs(voice_decision(text), False)
+        for text in ("はい、でも右のボタン", "いいです", "大丈夫", "実行ボタンを押して", "はいと入力して", "うん", "これは何"):
+            with self.subTest(text=text):
+                self.assertIsNone(voice_decision(text))
+
+
+class LanguageSettingTests(unittest.TestCase):
+    def test_transcript_filter_follows_the_recognition_language(self):
+        self.assertEqual(clean_transcript("点击のボタン", "zh", "zh"), "点击")
+        self.assertEqual(clean_transcript("カタカナ", "ja", "zh"), "")
+        self.assertEqual(clean_transcript("打开克罗姆", "zh", "zh"), "打开Chrome")
+        self.assertEqual(clean_transcript("右のボタン안녕", "ja", "ja"), "右のボタン")
+        self.assertEqual(clean_transcript("保存 ボタン を 開 いて。", "ja", "ja"), "保存ボタンを開いて。")
+        self.assertEqual(clean_transcript("重視して。", "ja", "ja"), "中止して。")
+        self.assertEqual(clean_transcript("品質を重視して", "ja", "ja"), "品質を重視して")
+        self.assertEqual(clean_transcript("안녕", "ko", "auto"), "안녕")
+
+    def load(self, code, **env):
+        return subprocess.run([sys.executable, "-c", code], env={**os.environ, **env}, capture_output=True, text=True)
+
+    def test_answer_language(self):
+        code = ("from server import gateway as g; from macos.qt.local import MAC_PROMPT;"
+                "print(g._localize_prompt(MAC_PROMPT + g.SKYDIVE_SYSTEM_CONTROL + g.SKYDIVE_SYSTEM_PARALLEL_QA))")
+        out = self.load(code, QWENDIVE_LANG="ja")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("必ず日本語で答える", out.stdout)
+        self.assertNotRegex(out.stdout, r"Respond in Chinese|Chinese.char")
+        out = self.load(code, QWENDIVE_LANG="zh")
+        self.assertIn("Respond in Chinese", out.stdout)
+        self.assertNotIn("日本語", out.stdout)
+
+    def test_settings(self):
+        code = "from client import config as c; print(c.LANG, c.ASR_LANG)"
+        self.assertEqual(self.load(code, QWENDIVE_LANG="ja", QWENDIVE_ASR_LANG="").stdout.split(), ["ja", "ja"])
+        self.assertEqual(self.load(code, QWENDIVE_LANG="ja", QWENDIVE_ASR_LANG="auto").stdout.split(), ["ja", "auto"])
+        self.assertIn("QWENDIVE_ASR_LANG", self.load(code, QWENDIVE_ASR_LANG="fr").stderr)
+
+    def test_every_fixed_phrase_is_still_spoken_somewhere(self):
+        source = open(gateway.__file__, encoding="utf8").read()
+        for phrase in gateway.JA_PHRASES:
+            with self.subTest(phrase=phrase):
+                self.assertGreaterEqual(source.count(phrase), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

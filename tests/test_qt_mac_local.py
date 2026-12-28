@@ -28,16 +28,27 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
                 addressee_ctx=dict(step=step, user_drew_ink=False))
         return result
 
+    async def test_model_drafts_with_mtp_unless_disabled(self):
+        from macos.runtime import LocalModel
+        files = dict.fromkeys(("QWENDIVE_LLAMA", "QWENDIVE_MODEL", "QWENDIVE_MMPROJ"), __file__)
+        for value, expected in (("1", True), ("0", False)):
+            started = AsyncMock(side_effect=OSError)
+            with patch.dict(os.environ, files, QWENDIVE_MTP=value), \
+                    patch("asyncio.create_subprocess_exec", started), self.assertRaises(OSError):
+                await LocalModel()._start()
+            self.assertEqual("draft-mtp" in started.await_args.args, expected)
+
     async def test_guide_mode_never_claims_or_retries_an_action(self):
+        from macos.qt import local
         opened = dict(act="callout", title="计算器已打开", x=5, y=5)
         plan = await self.plan("打开计算器", True, done=False, next_step="等待", plan=["a", "b"], speak="",
                                actions=[dict(act="open_app", app="计算器"), opened])
         self.assertEqual((plan["actions"], plan["done"], plan["next_step"], plan["plan"]), ([], True, "", []))
-        self.assertIn("不会动手", plan["speak"])
+        self.assertIn(local.GUIDE_ONLY, plan["speak"])
         for text in ("帮我把计算器打开", "千跃，打开计算器"):
             plan = await self.plan(text, True, done=True, speak="计算器已经打开了", actions=[opened])
             self.assertEqual(plan["actions"], [])
-            self.assertIn("不会动手", plan["speak"])
+            self.assertIn(local.GUIDE_ONLY, plan["speak"])
         plan = await self.plan("点击右上角", True, done=True, speak="已点击", actions=[dict(act="click", x=900, y=80)])
         self.assertEqual(plan["actions"], [dict(act="annotate", x=900, y=80)])
         for text, title in (("讲解一下", "讲解"), ("点击哪里能看历史记录", "点这个时钟图标")):
@@ -62,13 +73,14 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(plan["actions"], clicks[:1])
 
     async def test_success_is_not_claimed_without_input(self):
+        from macos.qt import local
         focus = [dict(act="focus_window", app="Calculator"), dict(act="wait", ms=500)]
         ask = "点击计算器中的5"
         plan = await self.plan(ask, done=True, speak="正在点击", actions=[*focus, dict(act="callout", title="5")])
         self.assertEqual((plan["done"], plan["next_step"]), (False, ask))
         plan = await self.plan(ask, step=2, done=True, speak="已点击", actions=focus)
         self.assertEqual((plan["actions"], plan["done"]), ([], True))
-        self.assertIn("没有执行", plan["speak"])
+        self.assertIn(local.NOT_DONE, plan["speak"])
         # A later step may finish quietly once real input was sent.
         click = dict(act="click", label="5", x=1, y=1)
         for ok, speak in ((False, plan["speak"]), (True, "已点击")):
@@ -166,5 +178,5 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(*(lane.task for lane in session.lanes.active_lanes()))
         sent = [call.args[0] for call in self.ws.send_json.await_args_list]
         self.assertEqual([(m["x"], m["y"]) for m in sent if m["type"] == "annotate"], [(3, 4)])
-        self.assertIn("不会动手", [m["text"] for m in sent if m["type"] == "speak_text"][0])
+        self.assertIn(local.GUIDE_ONLY, [m["text"] for m in sent if m["type"] == "speak_text"][0])
         self.assertNotIn("exec_batch", [m["type"] for m in sent])
