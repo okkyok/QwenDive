@@ -76,6 +76,8 @@ FAST_APP_MAP = {
         "Visual Studio Code": "code vscode", "WeChat": "微信 wechat", "Notes": "备忘录 notes メモ メモ帳",
         "Calendar": "カレンダー", "Maps": "マップ", "Reminders": "リマインダー", "Preview": "プレビュー", "Music": "ミュージック",
         "Mail": "メールアプリ", "Photos": "写真アプリ", "Messages": "メッセージアプリ",
+        "Slack": "スラック", "Discord": "ディスコード", "zoom.us": "ズーム", "LINE": "ライン", "Notion": "ノーション",
+        "Obsidian": "オブシディアン", "Microsoft Teams": "チームズ", "Chatwork": "チャットワーク", "Telegram": "テレグラム",
     }.items() for key in names.split()
 }
 # ms-settings: pages that win_os_interface.py can ask for -> panes in System Settings.

@@ -213,6 +213,7 @@ def _label(text: str, polite: bool) -> str:
 _JA_APPS = {
     "サファリ", "クローム", "グーグルクローム", "メモ", "メモ帳", "電卓", "計算機", "カレンダー", "マップ", "リマインダー", "ターミナル",
     "ファインダー", "システム設定", "プレビュー", "アクティビティモニタ", "ミュージック", "メールアプリ", "写真アプリ", "メッセージアプリ",
+    "スラック", "ディスコード", "ズーム", "ライン", "ノーション", "オブシディアン", "チームズ", "チャットワーク", "テレグラム",
 }
 _JA_OPEN = re.compile(
     r"^(?:(?:qwen\s*dive|アシスタント|ねえ|すみません|えっと|じゃあ|まず)[\s、,]*)*(.+?)\s*(?:を)?\s*"
@@ -221,13 +222,20 @@ _JA_OPEN = re.compile(
 _NOT_LATIN_APP = re.compile(r"(?:pdf|url|csv|html?|zip|web|app|link|tab|file|menu|page|ok)", re.I)
 
 
+_JA_FOCUS = re.compile(
+    _JA_OPEN.pattern.replace("(?:開い|ひらい|起動し|立ち上げ|オープンし)て",
+                             "(?:(?:最?前面|手前|一番前|前)に(?:し|出し|表示し|持ってき)て|に切り替えて)"), re.I)
+
+
 def _japanese_app(sentence: str) -> str:
     match = _JA_OPEN.match(sentence)
+    focus = None if match else _JA_FOCUS.match(sentence)
+    match = match or focus
     if not match:
         return ""
     name = match[1].strip().strip("「」『』\"")
     latin = re.fullmatch(r"[a-z][a-z0-9 .+-]{1,30}", name, re.I) and not _NOT_LATIN_APP.fullmatch(name)
-    return name if name in _JA_APPS or resolve_web_site(name) or latin else ""
+    return name if name in _JA_APPS or (resolve_web_site(name) and not focus) or latin else ""
 
 
 def parse_launch_goal(text: str) -> tuple[str, str]:

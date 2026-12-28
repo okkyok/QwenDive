@@ -152,6 +152,19 @@ class LocalSessionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(width(planner.await_args.kwargs["frame_b64"]), 1920)
             self.assertEqual(explain.await_count, 1)
 
+    async def test_model_sees_every_open_app(self):
+        from macos.qt import local
+        sent = Mock(side_effect=RuntimeError("no request in tests"))
+        apps = [f"App{i}" for i in range(16)] + ["Slack"]
+        with patch.object(local.gateway, "_http", Mock(stream=sent)):
+            try:
+                await local.gateway._plan_skydive_windows_batch(
+                    user_text="スラックの場所は", frame_b64="", history=[], addressee_ctx=dict(step=1),
+                    win_ctx=dict(platform="macOS", open_windows=apps))
+            except RuntimeError:
+                pass
+        self.assertIn('"Slack"', str(sent.call_args.kwargs["json"]["messages"]))
+
     async def test_schema_allows_only_known_operation_names(self):
         from client.win_os_interface import BROWSER_OPS
         from macos.qt.local import STRICT_SCHEMA

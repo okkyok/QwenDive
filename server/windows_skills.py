@@ -93,7 +93,7 @@ _SKILL_PLAYBOOKS: dict[str, str] = {
 
 
 _MAC_PLAYBOOK = (
-    "[MAC_SKILL] 用户的电脑是 macOS，不是 Windows。WINS 只列应用名，open_app/focus_window 用 Mac 应用名"
+    "[MAC_SKILL] 用户的电脑是 macOS，不是 Windows。WINS 只列已打开的应用名，不在其中不代表未安装，不要声称未安装。片假名应用名对应英文名（スラック=Slack）。open_app/focus_window 用 Mac 应用名"
     "（Safari、Finder、Notes、Calculator、System Settings）。快捷键写 cmd/option/control/shift，没有 Win 键、开始菜单和 .exe。"
     "browser_op 的 op 只能是 goto/new_tab/close_tab/reopen_tab/next_tab/prev_tab/switch_tab/back/forward/refresh/find，"
     "打开网址或网页搜索用 goto 并填写 url。click_text、system_op(settings/clipboard/volume) 可用；explorer_path 用 Mac 路径，在 Finder 中打开。"

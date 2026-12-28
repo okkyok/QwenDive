@@ -72,7 +72,9 @@ class JapaneseRoutingTests(unittest.TestCase):
 class JapaneseLaunchTests(unittest.TestCase):
     def test_known_names_skip_the_model(self):
         for text, name in (("Googleドライブを開いてください。", "Googleドライブ"), ("YouTubeを開いて", "YouTube"), ("電卓を開いて", "電卓"),
-                           ("アシスタント、Chromeを起動して", "Chrome"), ("VS Codeを立ち上げて", "VS Code"), ("Gmail開いて", "Gmail")):
+                           ("アシスタント、Chromeを起動して", "Chrome"), ("VS Codeを立ち上げて", "VS Code"), ("Gmail開いて", "Gmail"),
+                           ("まず Slackを手前にしてください。", "Slack"), ("まずスラックを手前にしてください。", "スラック"),
+                           ("LINEに切り替えて", "LINE"), ("メモを前面に出して", "メモ")):
             with self.subTest(text=text):
                 self.assertEqual(parse_launch_goal(text), (name, ""))
         for name in ("Googleドライブ", "Google ドライブ", "グーグルドライブ", "google drive", "Googleドライブのサイト"):
@@ -82,7 +84,7 @@ class JapaneseLaunchTests(unittest.TestCase):
     def test_things_on_screen_still_need_the_model(self):
         for text in ("このリンクを開いて", "新しいタブを開いて", "保存したファイルを開いて", "設定を開いて", "PDFを開いて", "メニューを開いて",
                      "YouTubeを開いて猫を検索して", "昨日のメールを開いて", "Googleドライブの資料を開いて", "YouTubeを開いてと入力して",
-                     "どうやってChromeを開くの", "Chromeを開かないで", "開いて"):
+                     "どうやってChromeを開くの", "Chromeを開かないで", "開いて", "この図を手前にして", "日本語に切り替えて", "次のタブに切り替えて"):
             with self.subTest(text=text):
                 self.assertEqual(parse_launch_goal(text), ("", ""))
 

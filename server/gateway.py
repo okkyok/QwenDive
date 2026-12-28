@@ -571,7 +571,8 @@ async def _plan_skydive_windows_batch(
     sw = int(win_ctx.get("screen_w", 2560))
     sh = int(win_ctx.get("screen_h", 1440))
     fg = win_ctx.get("foreground_title", "(unknown)")
-    open_wins = win_ctx.get("open_windows", [])[:8]
+    # A Mac sends short app names instead of window titles, so all of them fit.
+    open_wins = win_ctx.get("open_windows", [])[:40 if win_ctx.get("platform") == "macOS" else 8]
     uia_raw = win_ctx.get("uia") or []
     uia_str = " ".join(
         f"#{i} {e.get('t')} {json.dumps(str(e.get('n',''))[:32], ensure_ascii=False)} "
