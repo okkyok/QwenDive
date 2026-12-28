@@ -25,9 +25,9 @@ from typing import Any
 import numpy as np
 
 if __package__:
-    from .config import MODELS_DIR, SENSEVOICE_DIR
+    from .config import ASR_LANG, MODELS_DIR, SENSEVOICE_DIR
 else:
-    from config import MODELS_DIR, SENSEVOICE_DIR
+    from config import ASR_LANG, MODELS_DIR, SENSEVOICE_DIR
 
 SILERO_PATH = MODELS_DIR / "silero_vad.onnx"
 CAMPPLUS_PATH = MODELS_DIR / "3dspeaker_campplus.onnx"
@@ -39,6 +39,7 @@ NON_SPEECH_AED = {"BGM", "Laughter", "Cough", "Applause", "Sneeze", "Cry"}
 
 HALLUCINATION_EXACT = {
     "谢谢观看", "感谢观看", "请订阅", "字幕由", "谢谢大家", "thankyouforwatching",
+    "ご視聴ありがとうございました", "チャンネル登録お願いします",
 }
 
 # Common SenseVoice Chinese-English tech homophone fixes (observed in real sessions!)
@@ -90,6 +91,22 @@ def parse_sensevoice_output(raw: str) -> tuple[str, str, str, list[str]]:
         elif t in ("Speech", "BGM", "Laughter", "Cough", "Applause", "Sneeze", "Cry", "Event_UNK"):
             aed.append(t)
     return clean, lang, emotion, aed
+
+
+def clean_transcript(text: str, lang: str, asr_lang: str = ASR_LANG) -> str:
+    """Drop scripts the configured language never uses. They only appear in misrecognized speech."""
+    if asr_lang == "zh":
+        text = re.sub(r"[\u3040-\u30FF\uAC00-\uD7AF]+", "", text).strip()
+        if lang in ("ja", "ko") and not re.search(r"[\u4E00-\u9FFF A-Za-z0-9]", text):
+            return ""
+        return normalize_tech_homophones(text)
+    if asr_lang == "ja":
+        text = re.sub(r"[\uAC00-\uD7AF]+", "", text).strip()
+        # SenseVoice splits Japanese words with spaces, as in "開 いて".
+        text = re.sub(r"(?<=[\u3040-\u30ff\u3400-\u9fff]) +(?=[\u3040-\u30ff\u3400-\u9fff])", "", text)
+        # It also hears 中止して as these, which mean nothing on their own.
+        return re.sub(r"^(?:重視|注止)して(?=[。!！]?$)", "中止して", text)
+    return text
 
 
 def is_junk_text(text: str) -> bool:
@@ -304,7 +321,7 @@ class LocalSenseVoiceEngine:
                 tokens=str(tfile),
                 num_threads=4,
                 use_itn=True,
-                language="zh",  # Zh+En code-switching ONLY — eliminates Japanese/Korean misdetections!
+                language=ASR_LANG,  # A fixed language avoids misdetections. "zh" still handles Zh+En code-switching.
                 provider="cpu",
                 debug=False,
             )
@@ -349,13 +366,7 @@ class LocalSenseVoiceEngine:
         if evt_f and evt_f not in aed:
             aed.append(evt_f)
 
-        # Strictly block stray Japanese (Hiragana/Katakana) and Korean (Hangul) characters — keep Zh + En only!
-        if re.search(r"[\u3040-\u30FF\uAC00-\uD7AF]", clean):
-            clean = re.sub(r"[\u3040-\u30FF\uAC00-\uD7AF]+", "", clean).strip()
-        if lang in ("ja", "ko") and not re.search(r"[\u4E00-\u9FFF A-Za-z0-9]", clean):
-            clean = ""
-        if clean:
-            clean = normalize_tech_homophones(clean)
+        clean = clean_transcript(clean, lang)
 
         non_speech = (lang == "nospeech") or (
             any(e in NON_SPEECH_AED for e in aed) and len(re.sub(r"[\W_]+", "", clean)) <= 4

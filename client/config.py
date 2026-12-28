@@ -30,6 +30,17 @@ def resolve_models_dir() -> Path:
     return ROOT / Path(value).expanduser()
 
 
+def choice(name: str, default: str, allowed: tuple[str, ...]) -> str:
+    value = (os.environ.get(name) or default).strip().lower()
+    if value not in allowed:
+        raise ValueError(f"{name}={value!r} must be one of {', '.join(allowed)}")
+    return value
+
+
 load_defaults()
+# Language of answers, speech output and on-screen text recognition.
+LANG = choice("QWENDIVE_LANG", "zh", ("zh", "ja"))
+# Speech recognition may differ from the answer language.
+ASR_LANG = choice("QWENDIVE_ASR_LANG", LANG, ("zh", "en", "ja", "ko", "yue", "auto"))
 MODELS_DIR = resolve_models_dir()
 SENSEVOICE_DIR = MODELS_DIR / "sense-voice-int8"
