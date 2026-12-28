@@ -52,7 +52,7 @@ HALLUCINATION_PHRASES = (
 # Explicit addressing wake words & polite assistant calls (QwenDive 千跃 branded!)
 WAKE_WORDS = (
     "qwendive", "qwen dive", "千跃", "问跃", "天问", "skydive", "sky dive",
-    "小云", "助手", "小助手", "电脑助手", "人工智能", "ai助手", "hey qwendive", "hey skydive",
+    "小云", "助手", "小助手", "电脑助手", "人工智能", "ai助手", "hey qwendive", "hey skydive", "アシスタント",
 )
 
 # Unambiguous filler / backchannel / human-only chatter (zero-cost fast reject unless awaiting approval!)
@@ -61,6 +61,7 @@ PURE_FILLER_EXACT = {
     "嘿", "喂", "卧槽", "我去", "好吧", "好的", "行", "行吧", "对", "对对", "对对对", "是", "是的", "不是",
     "没事", "没关系", "算了", "知道", "知道了", "明白", "了解了", "可以", "拜拜", "再见", "晚安",
     "ok", "okay", "yeah", "yes", "no", "hmm", "uh", "um", "oh", "ah", "wow", "haha",
+    "はい", "うん", "ええ", "ああ", "えっと", "えーと", "あの", "なるほど", "そう", "そうですね", "ありがとう", "お疲れ様です",
 }
 
 BYSTANDER_PATTERNS = (
@@ -79,6 +80,8 @@ DIRECT_INTENT_HINTS = (
     "输入", "写上", "写一个", "改成", "改一下", "换成", "重新", "删除", "复制", "粘贴", "保存", "放大", "缩小",
     "滑到", "滚动", "往上", "往下", "回到", "切换", "截图", "解释", "看看", "屏幕上", "圈出来", "后台",
     "已忽略", "为什么不", "不是这个", "开错了", "搜错了", "打错了", "点错了", "不对",
+    "開いて", "閉じて", "クリック", "押して", "入力", "検索", "囲んで", "選んで", "選択", "貼り付け", "コピー", "削除",
+    "スクロール", "切り替え", "戻って", "見せて", "教えて", "説明", "要約", "画面", "違う", "じゃなくて", "やり直し",
 )
 
 

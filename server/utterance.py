@@ -60,6 +60,22 @@ _CONTROL = re.compile(
 _PAIRS = {'“': '”', '「': '」', '『': '』', '"': '"', '‘': '’'}
 
 
+# Japanese puts the verb last, so these look at the end of the request instead of its start.
+_KANA = re.compile(r"[\u3040-\u30ff]")
+_JA_PREFIX = re.compile(
+    r"^(?:qwen\s*dive|アシスタント|ねえ|ねぇ|あの|えっと|えーと|すみません|じゃあ|では|次に|それから|そして|まず|今度は)[\s、,。]*", re.I)
+_JA_HERE = re.compile(r"^(?:この|今の|現在の|表示中の)(?:ページ|画面|サイト|ウィンドウ|アプリ)(?:の中|内|上)?(?:で|から|の)[、,\s]*")
+_JA_ASK = r"(?:ください|下さい|くれ(?:る|ない|ますか|ませんか)?|もらえ(?:る|ますか|ませんか)|ほしい|欲しい|ちょうだい|お願い(?:します)?)?(?:ね|よ)?"
+_JA_END = r"[\s。.!！]*$"
+_JA_LITERAL = re.compile(rf"(?:と|を|に)(?:入力し|記入し|書い|書き込ん|打っ|打ち込ん|貼り付け|ペーストし|読み上げ|コピーし)[てで]{_JA_ASK}{_JA_END}")
+_JA_CORRECT = re.compile(r"^(?:違う|違います|ちがう|間違|そうじゃな|そっちじゃな|それじゃな|そこじゃな|いや(?:[、,\s]|そ|隣|左|右|上|下))|(?:じゃ|では)なく(?:て)?|もっと[上下左右]|もう少し[上下左右]")
+_JA_SEARCH = re.compile(rf"^(.+?)(?:を|と|について)?(?:検索し|調べ|探し)て(?:みて)?{_JA_ASK}{_JA_END}")
+_JA_ELSEWHERE = re.compile(r"(?:ネット|ウェブ|web|ブラウザ|google|グーグル|youtube|ユーチューブ|サイト|アプリ)(?:で|から)", re.I)
+_JA_EXPLAIN = re.compile(rf"(?:教え|説明し|解説し|要約し|まとめ|翻訳し|比較し)て{_JA_ASK}{_JA_END}")
+_JA_ACTION = re.compile(rf"(?:[てで]{_JA_ASK}|(?:クリック|選択|検索|保存|削除|送信|再生|起動|終了|スクロール|コピー){_JA_ASK}){_JA_END}")
+_JA_QUERY = re.compile(r"[?？]\s*$|か[。\s]*$|(?:何|なに|どこ|どう|なぜ|なんで|どうして|どれ|どの|いつ|誰|いくつ|いくら|とは|の意味)")
+
+
 @dataclass(frozen=True)
 class Request:
     kind: str
@@ -67,9 +83,35 @@ class Request:
     current_view: bool = False
 
 
+def _parse_japanese(body: str) -> Request:
+    here = False
+    while prefix := _JA_PREFIX.match(body):
+        body = body[prefix.end():]
+    if location := _JA_HERE.match(body):
+        body, here = body[location.end():], True
+    if _JA_LITERAL.search(body):
+        return Request("literal")
+    if _JA_CORRECT.search(body):
+        return Request("correction")
+    if _JA_EXPLAIN.search(body):
+        return Request("question")
+    if search := _JA_SEARCH.match(body):
+        query = search[1].strip()
+        if _JA_ELSEWHERE.search(query) or re.search(r"[てで][、,]", query):
+            return Request("action")
+        if len(query) >= 2 and _PAIRS.get(query[0]) == query[-1]:
+            query = query[1:-1].strip()
+        return Request("search", query, here)
+    if _JA_ACTION.search(body):
+        return Request("action")
+    return Request("question" if _JA_QUERY.search(body) else "unclear")
+
+
 def parse_request(text: str) -> Request:
     """Classify the leading speech act. Unclear speech may need model review."""
     body = text.strip(" \t，,。")
+    if _KANA.search(body):
+        return _parse_japanese(body)
     here = False
     for _ in range(12):
         if prefix := _PREFIX.match(body):

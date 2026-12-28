@@ -1784,7 +1784,7 @@ class QwenDiveWorker(QtCore.QObject):
             return
         txt = et.text.strip()
         low = txt.lower()
-        has_wake = any(w in low for w in ("qwendive", "skydive", "千跃", "问跃", "天问", "小云", "助手"))
+        has_wake = any(w in low for w in ("qwendive", "skydive", "千跃", "问跃", "天问", "小云", "助手", "アシスタント"))
 
         # 1. Flexible Adaptive Voiceprint check: block clear strangers (<0.30) unless loud explicit wake call
         if not et.voiceprint_pass and not (has_wake and rms_peak >= 0.040):
@@ -1810,7 +1810,7 @@ class QwenDiveWorker(QtCore.QObject):
         if signal == "mixed":
             txt = command_after_feedback(txt)
             if has_wake and self.listen_mode == "wake" and not any(
-                word in txt.lower() for word in ("qwendive", "skydive", "千跃", "问跃", "天问", "小云", "助手")
+                word in txt.lower() for word in ("qwendive", "skydive", "千跃", "问跃", "天问", "小云", "助手", "アシスタント")
             ):
                 txt = "千跃，" + txt
         # Stop is processed on-device first, including when only TTS is active.

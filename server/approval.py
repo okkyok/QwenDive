@@ -29,9 +29,16 @@ def contains_sensitive_command(actions: list[dict]) -> bool:
 
 def voice_decision(text: str) -> bool | None:
     """Only an explicit, standalone affirmative can authorize a pending batch."""
-    reply = text.casefold().strip(" \t\r\n。！.!，,")
+    reply = text.casefold().strip(" \t\r\n。！.!，,、")
     if reply in {"确认", "确认执行", "批准", "同意", "执行", "可以", "行", "好", "好的", "ok", "yes"}:
         return True
+    # "いいです" and "大丈夫" can also decline, so they never approve.
+    japanese = re.sub(r"[、,\s]+", "", reply)
+    if re.fullmatch(r"(?:はい)?(?:お願いします|実行(?:して(?:ください)?)?|承認(?:します)?|許可(?:します)?)|はい", japanese):
+        return True
+    if re.fullmatch(r"(?:いいえ|いや|だめ|ダメ|駄目|違う|違います|却下|拒否)(?:です|します)?"
+                    r"|(?:いいえ|いや)?(?:実行|許可|承認)?し(?:ない|ません|ないで(?:ください)?)", japanese):
+        return False
     # A separate rejection can follow criticism. Never strip a prefix to grant approval.
     if feedback_signal(reply) == "mixed":
         reply = re.split(r"[，,。；;！!]", reply)[-1].strip()
