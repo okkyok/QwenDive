@@ -36,6 +36,15 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+IS_MAC = sys.platform == "darwin"
+# Start the Mac launcher before importing modules that open per-user storage.
+if __name__ == "__main__" and IS_MAC:
+    if not __package__:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from macos.qt.launch import main as launch
+    launch()
+    raise SystemExit
+
 import numpy as np
 import sounddevice as sd
 import websockets
@@ -72,7 +81,7 @@ if sys.stdout is None or sys.stderr is None:
         pass
 
 from gestures import GESTURES, MAX_BATCH_MS, MAX_COORD, Gestures, duration_ms
-from edge_audio import LocalSenseVoiceEngine, LocalSileroVAD
+from edge_audio import EdgeTranscript, LocalSenseVoiceEngine, LocalSileroVAD
 from local_shortcuts import launch_known_app, launch_local_app, prewarm_app_catalog, try_execute_local_shortcut, parse_open_request
 from feedback import FeedbackStore, feedback_signal, command_after_feedback
 from feedback_ui import FeedbackDialog
@@ -85,9 +94,13 @@ from win_ocr import WIN_OCR
 from win_os_interface import execute_browser_op, execute_system_op, execute_window_op
 
 # ---- 64-Bit Safe Win32 DPI-Aware + Screen Exclusion + Fast BitBlt + Direct Unicode Input ----
-user32 = ctypes.windll.user32
-gdi32 = ctypes.windll.gdi32
-kernel32 = ctypes.windll.kernel32
+if IS_MAC:
+    import mac_desktop as mac
+    from mac_desktop import user32
+else:
+    user32 = ctypes.windll.user32
+    gdi32 = ctypes.windll.gdi32
+    kernel32 = ctypes.windll.kernel32
 WDA_EXCLUDEFROMCAPTURE = 0x00000011
 
 try:
@@ -408,8 +421,9 @@ def _inject(count: int, inputs: Any) -> None:
         raise OSError(f"SendInput {sent}/{count}，客户端管理员权限={admin}。请检查目标窗口权限及输入限制。")
 
 
-_k32_err = ctypes.WinDLL("kernel32", use_last_error=True)
-_adv32_err = ctypes.WinDLL("advapi32", use_last_error=True)
+if not IS_MAC:
+    _k32_err = ctypes.WinDLL("kernel32", use_last_error=True)
+    _adv32_err = ctypes.WinDLL("advapi32", use_last_error=True)
 
 
 def is_client_admin() -> bool:
@@ -610,6 +624,9 @@ def execute_action_batch(
                                       round(x * 65535 / MAX_COORD), round(y * 65535 / MAX_COORD)),
             batch_deadline=deadline,
         )
+        if IS_MAC:
+            with mac.batch(gestures.check_batch, actions):
+                return _execute(actions, subtask_runner, memory, gestures)
         return _execute(actions, subtask_runner, memory, gestures)
     except Exception as e:
         return {"ok": False, "error": str(e)}
@@ -997,6 +1014,16 @@ class InstantWindowsSpeaker:
 
 
 # ---- Full-Screen Sky-Blue Border Glow + Bidirectional User/Agent Screen Draw Overlay ----
+if IS_MAC:
+    # Same names, same Windows key codes. The shared code above and below stays as it is.
+    from mac_desktop import (
+        VK_MAP, _button, _send_mouse, _send_vk, click_uia_target, exclude_hwnd_from_capture, extract_foreground_uia,
+        focus_open_window, get_cursor_pos, get_screen_size, get_window_context, is_client_admin, is_uipi_blocked,
+        move_cursor_smooth, press_hotkey, type_unicode_direct,
+    )
+    ImageGrab, WIN_OCR, InstantWindowsSpeaker = mac, mac.ScreenOCR, mac.MacSpeaker
+
+
 class QwenDiveOverlay(QtWidgets.QWidget):
     """Click-through transparent overlay when normal; switches to interactive red-ink Draw Mode on Alt+D!"""
 
@@ -1038,8 +1065,9 @@ class QwenDiveOverlay(QtWidgets.QWidget):
         self.draw_mode = enabled
         was_vis = self.isVisible()
         if enabled:
-            self.setWindowFlags(self._base_flags)
+            # Clear the attribute first, or Qt adds WindowTransparentForInput back to the flags.
             self.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, False)
+            self.setWindowFlags(self._base_flags)
             self.setCursor(QtCore.Qt.CrossCursor)
         else:
             self.setWindowFlags(self._base_flags | QtCore.Qt.WindowTransparentForInput)
@@ -1055,8 +1083,7 @@ class QwenDiveOverlay(QtWidgets.QWidget):
     def get_and_clear_user_strokes(self) -> list[list[tuple[float, float]]]:
         strokes = list(self._user_strokes)
         if strokes:
-            self._user_strokes.clear()
-            self.update()
+            self._user_strokes.clear()  # Called from the speech thread. The timer repaints.
             self.sig_user_drew.emit(0)
         return strokes
 
@@ -1068,6 +1095,10 @@ class QwenDiveOverlay(QtWidgets.QWidget):
         self._cur_stroke = None
         self.update()
         self.sig_user_drew.emit(0)
+
+    def cancel_drawing(self) -> None:
+        self.set_draw_mode(False)
+        self.clear_user_strokes()
 
     def mousePressEvent(self, ev):
         if self.draw_mode and ev.button() == QtCore.Qt.LeftButton:
@@ -1477,6 +1508,9 @@ def _find_ffmpeg() -> str | None:
 
 
 # ---- QwenDive Core Edge-Speech + Dual-Channel H.264 + UIA + Memory + Subtask Worker ----
+MAC_MAX_UTT_FRAMES = 470  # 15 s of 32 ms frames, so nonstop background speech is still split
+
+
 class QwenDiveWorker(QtCore.QObject):
     sig_state = QtCore.pyqtSignal(str, str)
     sig_caption = QtCore.pyqtSignal(str)
@@ -1490,6 +1524,7 @@ class QwenDiveWorker(QtCore.QObject):
     sig_rms = QtCore.pyqtSignal(float)
     sig_ignored = QtCore.pyqtSignal(str, str)
     sig_toggle_draw = QtCore.pyqtSignal()
+    sig_cancel_draw = QtCore.pyqtSignal()
     sig_voiceprint_status = QtCore.pyqtSignal(bool, str)
 
     def __init__(self, server_wss: str, token: str, overlay: QwenDiveOverlay):
@@ -1515,6 +1550,8 @@ class QwenDiveWorker(QtCore.QObject):
         self.listen_mode = "smart"
         self.safety_mode = "smart"
         self._stop_all = False
+        self.drafting = False  # The user is typing in the Mac console.
+        self.local_ssl: ssl.SSLContext | None = None
         self._ff_proc: subprocess.Popen | None = None
         self._main_ws: Any = None
         self._video_ws: Any = None
@@ -1708,9 +1745,8 @@ class QwenDiveWorker(QtCore.QObject):
                 esc_down = bool(user32.GetAsyncKeyState(VK_ESCAPE) & 0x8000)
             if esc_down and not prev_esc:
                 t = time.perf_counter()
-                if self.overlay.draw_mode or self.overlay.has_user_strokes():
-                    self.overlay.set_draw_mode(False)
-                    self.overlay.clear_user_strokes()
+                if (self.overlay.draw_mode or self.overlay.has_user_strokes()) and (t - last_esc) >= 0.45:
+                    self.sig_cancel_draw.emit()  # Only the GUI thread may change window flags.
                 elif self.ai_playing or (t - last_esc) < 0.45:
                     self.trigger_stop()
                 last_esc = t
@@ -1722,6 +1758,16 @@ class QwenDiveWorker(QtCore.QObject):
             prev_alt_d = alt_d_down
             time.sleep(0.03)
 
+    def submit_text(self, text: str) -> None:
+        """Handle a typed command in order with speech. Only a stop may overtake what is queued."""
+        if is_stop_intent(text):
+            self.trigger_stop()
+            return
+        try:
+            self._asr_q.put_nowait((self._speech_epoch, text, 0.0))
+        except queue.Full:
+            self.sig_caption.emit("语音处理繁忙，请再说一次")
+
     def _process_local_utterance(self, audio_f32: np.ndarray, rms_peak: float,
                                  epoch: int | None = None) -> None:
         """P0+P1 Full-Duplex Edge Pipeline (runs continuously even while actions execute!):
@@ -1732,8 +1778,9 @@ class QwenDiveWorker(QtCore.QObject):
         """
         if epoch is None:
             epoch = self._speech_epoch
-        et = self.edge_asr.transcribe_and_verify(audio_f32, 16000, is_partial=False)
-        if not self.is_active or epoch != self._speech_epoch:
+        typed = isinstance(audio_f32, str)
+        et = EdgeTranscript(audio_f32) if typed else self.edge_asr.transcribe_and_verify(audio_f32, 16000, is_partial=False)
+        if not self.is_active or epoch != self._speech_epoch or (self.mic_muted and not typed):
             return
         txt = et.text.strip()
         low = txt.lower()
@@ -1753,7 +1800,7 @@ class QwenDiveWorker(QtCore.QObject):
         if not txt:
             return
 
-        eligible = self.listen_mode != "wake" or has_wake
+        eligible = self.listen_mode != "wake" or has_wake or typed
         signal = self.feedback.observe(txt) if eligible else ""
         if signal == "pure":
             if self.active_lanes_count or self.ai_playing:
@@ -1767,9 +1814,18 @@ class QwenDiveWorker(QtCore.QObject):
             ):
                 txt = "千跃，" + txt
         # Stop is processed on-device first, including when only TTS is active.
-        if is_stop_intent(txt):
+        # SenseVoice can hear 停一下 as 听一下, which means nothing on its own.
+        if is_stop_intent(txt) or (IS_MAC and txt.strip(" ，。!！") == "听一下"):
             self.trigger_stop(epoch=epoch)
             return
+        # Clicking our console or pen makes this app frontmost on a Mac, and then nothing can be controlled.
+        # Never move the focus under a running batch or away from someone typing.
+        focused = True
+        if IS_MAC and eligible and _input_lock.acquire(blocking=False):
+            try:
+                focused = mac.native("dismiss", keep=self.drafting)
+            finally:
+                _input_lock.release()
         utt_id = uuid.uuid4().hex[:8]
         # Stash owner embedding candidate (will auto-learn ONLY once confirmed as a real command!)
         if et.embedding is not None and rms_peak >= 0.022:
@@ -1783,7 +1839,7 @@ class QwenDiveWorker(QtCore.QObject):
         # Connected application launches use the same exclusive queue as other desktop input.
         # Keep offline shortcuts available without bypassing approval or an active batch.
         sc = None
-        if (eligible and not self.annotate_only and self.safety_mode != "strict"
+        if (focused and eligible and not self.annotate_only and self.safety_mode != "strict"
                 and not self.active_lanes_count and not self.overlay.has_user_strokes()
                 and not (self._gateway_launch and parse_open_request(txt))
                 and _input_lock.acquire(blocking=False)):
@@ -1819,7 +1875,7 @@ class QwenDiveWorker(QtCore.QObject):
             if len(self._utterances) > 64:
                 self._utterances.pop(next(iter(self._utterances)), None)
         payload: dict[str, Any] = {
-            "type": "local_transcript",
+            "type": "text_input" if typed else "local_transcript",
             "utt_id": utt_id,
             "text": txt,
             "asr_ms": round(et.asr_ms, 1),
@@ -1844,8 +1900,12 @@ class QwenDiveWorker(QtCore.QObject):
           - NEVER drops user speech while QwenDive is thinking, clicking, typing, or running subtasks!
           - Even if optional voice playback is enabled, loud user barge-in immediately ducks TTS & keeps recording!
         """
+        partial_busy = threading.Lock()
         while not self._stop_all:
             if not self.session_active.wait(timeout=0.15):
+                continue
+            if self.mic_muted:
+                time.sleep(0.1)
                 continue
 
             pre_roll: deque[np.ndarray] = deque(maxlen=8)
@@ -1858,6 +1918,7 @@ class QwenDiveWorker(QtCore.QObject):
             barge_frames = [0]
             capture_epoch = self._speech_epoch
             discard_until = 0.0
+            vad_only = IS_MAC and self.local_vad.ready
             self.local_vad.reset()
 
             def _dispatch_final(chunks: list[np.ndarray], peak_r: float, epoch: int) -> None:
@@ -1870,13 +1931,17 @@ class QwenDiveWorker(QtCore.QObject):
 
             last_partial_sent = [""]
 
-            def _dispatch_partial(chunks: list[np.ndarray], epoch: int) -> None:
-                if not self.edge_asr.ready:
-                    return
+            def _dispatch_partial(chunks: list[np.ndarray], epoch: int) -> bool:
+                # Each partial decodes the whole utterance. Retry on a later frame rather than queue behind one.
+                if not self.edge_asr.ready or not partial_busy.acquire(blocking=False):
+                    return False
                 audio_f32 = np.concatenate(chunks).astype(np.float32)
 
                 def _run_p():
-                    et = self.edge_asr.transcribe_and_verify(audio_f32, 16000, is_partial=True)
+                    try:
+                        et = self.edge_asr.transcribe_and_verify(audio_f32, 16000, is_partial=True)
+                    finally:
+                        partial_busy.release()
                     if not self.is_active or epoch != self._speech_epoch:
                         return
                     if et.text and not et.is_non_speech_event:
@@ -1891,6 +1956,7 @@ class QwenDiveWorker(QtCore.QObject):
                             self.enqueue({"type": "local_transcript_partial", "text": et.text}, epoch=epoch)
 
                 threading.Thread(target=_run_p, daemon=True).start()
+                return True
 
             def _cb(indata, frames, _t, status):
                 nonlocal capture_epoch, discard_until
@@ -1934,12 +2000,14 @@ class QwenDiveWorker(QtCore.QObject):
 
                 # Always feed EVERY 512-sample frame to Silero VAD so its RNN state never starves!
                 vad_sp = self.local_vad.is_speech_frame(f32)
-                is_sp = (vad_sp and rms > 0.007) or (rms > 0.022)
+                is_sp = (vad_sp and rms > 0.007) or (rms > 0.022 and not vad_only)
                 if now < discard_until:
                     if is_sp:
                         discard_until = now + 0.20
                     return
-                if is_sp or (in_utt[0] and rms > 0.012):
+                # Steady noise can stay above the volume gates, so on a Mac only the VAD keeps a sentence open.
+                full = IS_MAC and len(utt_chunks) >= MAC_MAX_UTT_FRAMES
+                if not full and (is_sp or (in_utt[0] and rms > 0.012 and not vad_only)):
                     if not in_utt[0]:
                         in_utt[0] = True
                         speech_frames[0] = 0
@@ -1955,10 +2023,10 @@ class QwenDiveWorker(QtCore.QObject):
                     speech_frames[0] += 1
                     active_until[0] = now + 0.28
                     utt_chunks.append(f32.copy())
-                    if speech_frames[0] >= 12 and (now - last_partial_t[0]) >= 0.35:
+                    if (speech_frames[0] >= 12 and (now - last_partial_t[0]) >= 0.35
+                            and _dispatch_partial(list(utt_chunks), epoch)):
                         last_partial_t[0] = now
-                        _dispatch_partial(list(utt_chunks), epoch)
-                elif in_utt[0] and now <= active_until[0]:
+                elif in_utt[0] and now <= active_until[0] and not full:
                     utt_chunks.append(f32.copy())
                 else:
                     if in_utt[0]:
@@ -1969,7 +2037,7 @@ class QwenDiveWorker(QtCore.QObject):
                         in_utt[0] = False
                         speech_frames[0] = 0
                         utt_rms_peak[0] = 0.0
-                        if sf >= 4:
+                        if sf >= 4 or vad_only:  # Silero already required enough speech.
                             _dispatch_final(done_chunks, peak_r, epoch)
                         else:
                             self.sig_state.emit("listening", "聆听中")
@@ -1978,7 +2046,7 @@ class QwenDiveWorker(QtCore.QObject):
             try:
                 with sd.InputStream(samplerate=16000, channels=1, dtype="int16", blocksize=512, callback=_cb):
                     self.mic_stream_open = True
-                    while not self._stop_all and self.session_active.is_set():
+                    while not self._stop_all and self.session_active.is_set() and not self.mic_muted:
                         time.sleep(0.08)
             except Exception as e:
                 self.sig_caption.emit(f"麦克风不可用: {e}")
@@ -1987,15 +2055,38 @@ class QwenDiveWorker(QtCore.QObject):
                 self.mic_stream_open = False
                 self.sig_rms.emit(0.0)
 
+    async def _mac_stream(self, sock: Any) -> None:
+        control = codec = None
+        failed = False
+        while self.is_active and not self._stop_all:
+            start = time.monotonic()
+            if self._gateway_launch and control is not self._main_ws:
+                # The gateway drops video until its session is ready, and a new one has to start on a keyframe.
+                control, codec = self._main_ws, mac.Encoder()
+            try:
+                packet = codec and codec.encode(await asyncio.to_thread(mac.grab))
+                failed = False
+            except RuntimeError as exc:
+                packet = None
+                if not failed:
+                    self.sig_log.emit(f"屏幕采集暂停：{exc}")
+                    self.sig_caption.emit("屏幕不可用，请检查权限")
+                failed = True
+            if packet and self.is_active:
+                await sock.send(packet)
+            await asyncio.sleep(max(0.0, 0.5 - (time.monotonic() - start)))
+
     async def _ws_video_channel(self) -> None:
         """Dedicated Parallel Full-HD 1920x1080 AUD H.264 + Windows UIA Channel (Active ONLY when woken!)."""
         self._video_loop = asyncio.get_running_loop()
-        ssl_ctx = ssl.create_default_context()
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = ssl.CERT_NONE
+        ssl_ctx = self.local_ssl
+        if ssl_ctx is None:
+            ssl_ctx = ssl.create_default_context()
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
         video_wss = self.server_wss.replace("/ws/skydive-native", "/ws/skydive-video")
         url = f"{video_wss.rstrip('/')}?session={self.session_id}&token={self.token}"
-        ff_bin = _find_ffmpeg()
+        ff_bin = None if IS_MAC else _find_ffmpeg()
         AUD = b"\x00\x00\x00\x01\x09"
 
         while not self._stop_all:
@@ -2026,6 +2117,8 @@ class QwenDiveWorker(QtCore.QObject):
 
                     ctask = asyncio.create_task(_ctx_pump())
                     try:
+                        if IS_MAC:
+                            await self._mac_stream(vws)
                         if ff_bin:
                             cmd = [
                                 ff_bin, "-hide_banner", "-loglevel", "error",
@@ -2079,9 +2172,11 @@ class QwenDiveWorker(QtCore.QObject):
 
     async def _ws_main(self) -> None:
         self._main_loop = asyncio.get_running_loop()
-        ssl_ctx = ssl.create_default_context()
-        ssl_ctx.check_hostname = False
-        ssl_ctx.verify_mode = ssl.CERT_NONE
+        ssl_ctx = self.local_ssl
+        if ssl_ctx is None:
+            ssl_ctx = ssl.create_default_context()
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
         url = f"{self.server_wss.rstrip('/')}?session={self.session_id}&token={self.token}"
 
         while not self._stop_all:
@@ -2098,6 +2193,13 @@ class QwenDiveWorker(QtCore.QObject):
                 ) as ws:
                     self._main_ws = ws
 
+                    def modes() -> dict[str, Any]:
+                        return {"type": "config", "listen_mode": self.listen_mode,
+                                "safety_mode": self.safety_mode, "annotate_only": self.annotate_only}
+
+                    if IS_MAC:  # Commands typed while offline must not run under the gateway's default modes.
+                        await ws.send(json.dumps(modes()))
+
                     async def _sender():
                         while not self._stop_all and self.session_active.is_set():
                             try:
@@ -2108,6 +2210,8 @@ class QwenDiveWorker(QtCore.QObject):
                                 break
                             if epoch != self._speech_epoch and item.get("type") != "config":
                                 continue
+                            if IS_MAC and item.get("type") == "config":
+                                item = {**item, **modes()}  # It may have waited here since before a change.
                             await ws.send(json.dumps(item, ensure_ascii=False))
 
                     stask = asyncio.create_task(_sender())
@@ -2188,7 +2292,11 @@ class QwenDiveWorker(QtCore.QObject):
                                 self.sig_log.emit(f"🧭 [{early_tag}纠偏注入下一步] {stxt}")
                             elif mtype == "capture_now":
                                 epoch = self._speech_epoch
-                                b64, _ = await asyncio.to_thread(capture_frame_with_user_ink, [])
+                                try:
+                                    b64, _ = await asyncio.to_thread(capture_frame_with_user_ink, [])
+                                except RuntimeError as exc:  # No screen permission on a Mac. Keep the session.
+                                    self.sig_log.emit(f"获取画面失败：{exc}")
+                                    continue
                                 ctx = await asyncio.to_thread(get_window_context, True)
                                 self.enqueue({"type": "frame", "image_b64": b64, "win_ctx": ctx}, epoch=epoch)
                             elif mtype == "exec_batch":
@@ -2196,7 +2304,7 @@ class QwenDiveWorker(QtCore.QObject):
                                 acts = msg.get("actions") or []
                                 mode_tag = str(msg.get("mode", "fast"))
                                 with self._speech_lock:
-                                    if self._awaiting_stop or not self.is_active:
+                                    if self._awaiting_stop or not self.is_active or (IS_MAC and self.annotate_only):
                                         continue  # Already in transit before the gateway saw Stop.
                                     self.abort_ev.set()
                                     self.abort_ev = threading.Event()
@@ -2377,6 +2485,19 @@ class QwenDiveConsole(QtWidgets.QWidget):
         self.log_box.setReadOnly(True)
         lay.addWidget(self.log_box, 1)
 
+        if IS_MAC:
+            self.command_box = QtWidgets.QLineEdit()
+            self.command_box.setPlaceholderText("唤醒后输入指令，按回车发送。可随时输入“停一下”或“不对，换成右边”。")
+            self.command_box.setStyleSheet("QLineEdit { padding:9px; border:1px solid #334155; border-radius:8px; }")
+            lay.addWidget(self.command_box)
+            options = QtWidgets.QHBoxLayout()
+            self.text_only = QtWidgets.QCheckBox("仅文字输入（关麦）")
+            self.guide = QtWidgets.QCheckBox("仅画圈指路")
+            self.strict = QtWidgets.QCheckBox("每步确认")
+            for option in (self.text_only, self.guide, self.strict):
+                options.addWidget(option)
+            lay.addLayout(options)
+
         row = QtWidgets.QHBoxLayout()
         self.btn_toggle = QtWidgets.QPushButton("🎙️ 唤醒 QwenDive")
         self.btn_toggle.setStyleSheet("background:#0284C7; color:#FFFFFF; border:none; border-radius:8px; padding:6px 13px; font:600 12px 'Microsoft YaHei UI';")
@@ -2385,7 +2506,7 @@ class QwenDiveConsole(QtWidgets.QWidget):
         self.btn_vp = QtWidgets.QPushButton("🔇 语音回复:关(默认)")
         self.btn_vp.clicked.connect(on_enroll_vp)
 
-        btn_draw = QtWidgets.QPushButton("✏️ 屏幕画笔 (Alt+D)")
+        btn_draw = QtWidgets.QPushButton("✏️ 屏幕画笔 (⌥D)" if IS_MAC else "✏️ 屏幕画笔 (Alt+D)")
         btn_draw.clicked.connect(on_toggle_draw)
 
         btn_center = QtWidgets.QPushButton("🎯 居中")
@@ -2436,6 +2557,12 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
 
         self.setWindowTitle("QwenDive")
         self.setWindowFlags(QtCore.Qt.FramelessWindowHint | QtCore.Qt.WindowStaysOnTopHint | QtCore.Qt.Tool)
+        if IS_MAC:
+            # Stay visible, and never take the focus from the app being controlled.
+            self.setWindowFlag(QtCore.Qt.WindowDoesNotAcceptFocus)
+            for window in (self, overlay):
+                window.setAttribute(QtCore.Qt.WA_MacAlwaysShowToolWindow)
+                window.setAttribute(QtCore.Qt.WA_ShowWithoutActivating)
         self.setAttribute(QtCore.Qt.WA_TranslucentBackground, True)
         self.setFixedWidth(self.FIXED_WIDTH)
 
@@ -2514,12 +2641,37 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         worker.sig_rms.connect(self._on_rms)
         worker.sig_ignored.connect(self._on_ignored)
         worker.sig_toggle_draw.connect(self.toggle_draw_mode)
+        worker.sig_cancel_draw.connect(overlay.cancel_drawing)
         worker.sig_voiceprint_status.connect(self._on_vp_status)
         overlay.sig_user_drew.connect(self._on_user_drew)
 
         self._position_top_center()
         self._refresh_sub_info()
         self.console.append_log("QwenDive (千跃) 已在右下角待机（默认静音回复 · 自适应声纹免录入 · 操作中可以继续说话）。")
+        if IS_MAC:
+            self.console.command_box.textChanged.connect(lambda text: setattr(worker, "drafting", bool(text)))
+            self.console.command_box.returnPressed.connect(self._submit)
+            # Accessibility clients toggle a checkbox without "clicked". Follow the visible state instead.
+            self.console.text_only.toggled.connect(lambda on: setattr(worker, "mic_muted", on))
+            self.console.guide.toggled.connect(lambda on: on != worker.annotate_only and self._toggle_annotate())
+            self.console.strict.toggled.connect(
+                lambda on: on != (worker.safety_mode == "strict") and self._toggle_safety())
+            self.console.append_log("首次试用建议勾选「仅画圈指路」。说「停一下」或双击 Esc 停止。")
+
+    def _submit(self) -> None:
+        line = self.console.command_box.text().strip()
+        if not self.worker.is_active:
+            self.console.append_log("请先唤醒千跃，再输入指令。")
+        elif line:
+            self.console.command_box.clear()
+            self.console.hide()
+            self.worker.submit_text(line)
+
+    def _toggle_safety(self) -> None:
+        self.worker.safety_mode = "smart" if self.worker.safety_mode == "strict" else "strict"
+        self.worker.enqueue({"type": "config", "safety_mode": self.worker.safety_mode})
+        if IS_MAC:
+            self.console.strict.setChecked(self.worker.safety_mode == "strict")
 
     def _refresh_sub_info(self):
         vp_str = self.worker.edge_asr.voiceprint.status_label
@@ -2540,7 +2692,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         )
         self._tray_wake_act = tmenu.addAction("🎙️ 唤醒 QwenDive (开启语音与画面)")
         self._tray_wake_act.triggered.connect(self.toggle_session)
-        tmenu.addAction("✏️ 屏幕画笔圈选 (Alt+D)").triggered.connect(self.toggle_draw_mode)
+        tmenu.addAction("✏️ 屏幕画笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕画笔圈选 (Alt+D)").triggered.connect(self.toggle_draw_mode)
         tmenu.addAction("🎯 悬浮球回顶部居中").triggered.connect(self.recenter_top)
         tmenu.addAction("📊 打开后台控制台").triggered.connect(self._show_console)
         tmenu.addAction("本机反馈记录…").triggered.connect(self._show_feedback)
@@ -2560,7 +2712,10 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         tmenu.addAction("🔄 重置自适应声纹").triggered.connect(self.worker.reset_adaptive_voiceprint)
         self._tray_ann_act = tmenu.addAction("⭕ 仅画圈指路 (不碰鼠标)")
         self._tray_ann_act.triggered.connect(self._toggle_annotate)
-        if is_client_admin():
+        if IS_MAC:
+            tmenu.addAction("申请屏幕录制权限…").triggered.connect(lambda: mac.native("requestScreen"))
+            tmenu.addAction("申请辅助功能权限…").triggered.connect(lambda: mac.native("requestAX"))
+        elif is_client_admin():
             adm_act = tmenu.addAction("🛡️ 权限：管理员模式（可控制管理员窗口）")
             adm_act.setEnabled(False)
         else:
@@ -2644,6 +2799,8 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         new_m = not self.overlay.draw_mode
         self.overlay.set_draw_mode(new_m)
         if new_m:
+            if IS_MAC:
+                self.console.hide()  # It may cover the target.
             self._on_caption("✏️ 拖动鼠标红笔圈选 (松开即完成)")
             self.console.append_log("✏️ 已开启双向红笔圈选模式（按住左键圈出目标，右键或 Esc 退出）")
         else:
@@ -2701,8 +2858,12 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             self.pill.adjustSize()
 
     def _toggle_annotate(self):
+        if IS_MAC:
+            self.worker.trigger_stop()  # An action already waiting for approval must not run in guide mode.
         self.worker.annotate_only = not self.worker.annotate_only
         self.worker.enqueue({"type": "config", "annotate_only": self.worker.annotate_only})
+        if IS_MAC:
+            self.console.guide.setChecked(self.worker.annotate_only)
         self._tray_ann_act.setText("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)")
         self._on_caption("仅画圈指路" if self.worker.annotate_only else "聆听中")
 
@@ -2760,7 +2921,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
             "QMenu::item:selected { background: #1E293B; }"
         )
         act_sleep = menu.addAction("💤 休眠回托盘 (关闭麦克风与录屏)")
-        act_draw = menu.addAction("✏️ 屏幕红笔圈选 (Alt+D)")
+        act_draw = menu.addAction("✏️ 屏幕红笔圈选 (⌥D)" if IS_MAC else "✏️ 屏幕红笔圈选 (Alt+D)")
         act_center = menu.addAction("🎯 回到顶部居中")
         act_console = menu.addAction("📊 打开后台控制台")
         act_feedback = menu.addAction("本机反馈记录…")
@@ -2775,7 +2936,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         act_ann = menu.addAction("🎯 切回实控电脑" if self.worker.annotate_only else "⭕ 仅画圈指路 (不碰鼠标)")
         act_safe = menu.addAction("🛡️ 切回智能安全" if self.worker.safety_mode == "strict" else "🛡️ 切为每步确认")
         act_admin = None
-        if not is_client_admin():
+        if not IS_MAC and not is_client_admin():
             act_admin = menu.addAction("🛡️ 以管理员身份重启（支持控制管理员窗口）")
         menu.addSeparator()
         act_quit = menu.addAction("✕ 退出 QwenDive")
@@ -2804,8 +2965,7 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
         elif chosen == act_ann:
             self._toggle_annotate()
         elif chosen == act_safe:
-            self.worker.safety_mode = "smart" if self.worker.safety_mode == "strict" else "strict"
-            self.worker.enqueue({"type": "config", "safety_mode": self.worker.safety_mode})
+            self._toggle_safety()
         elif act_admin is not None and chosen == act_admin:
             self.relaunch_as_admin()
         elif chosen == act_quit:
@@ -2880,10 +3040,12 @@ class QwenDiveHeadUnit(QtWidgets.QWidget):
 
     def _decide(self, ok: bool):
         self._hide_approval()
+        if IS_MAC and ok:
+            mac.native("dismiss")
         self.worker.enqueue({"type": "approval_decision", "approved": ok})
 
 
-def main() -> None:
+def client_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="QwenDive (千跃) — Full-Duplex Edge-Speech + Qwen4 Desktop Co-Pilot")
     ap.add_argument(
         "--server",
@@ -2899,7 +3061,11 @@ def main() -> None:
     ap.add_argument("--models-dir", default="", help="Override local edge ONNX models directory (preserved across UAC)")
     ap.add_argument("--max-lanes", type=int, default=0, help="Override max concurrent full-duplex lanes")
     ap.add_argument("--admin", action="store_true", help="Request Windows UAC elevation if not already Administrator")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> None:
+    args = client_parser().parse_args()
 
     if args.models_dir:
         os.environ["QWENDIVE_MODELS_DIR"] = args.models_dir

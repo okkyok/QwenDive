@@ -16,7 +16,8 @@ else:
     from utterance import parse_request
 
 _ADDRESS = re.compile(r"地址|网址|搜索引擎|address|omnibox|urlbar|locationbar|editandsearch|search or", re.I)
-_BROWSER = re.compile(r"^(?:msedge|chrome|firefox|brave|opera|vivaldi|iexplore|browser)\.exe\b", re.I)
+_BROWSER = re.compile(r"^(?:(?:msedge|chrome|firefox|brave|opera|vivaldi|iexplore|browser)\.exe\b"
+                      r"|(?:safari|google chrome|microsoft edge|firefox|brave browser|arc) \| )", re.I)
 _READ = {"wait", "annotate", "callout", "recall_memory"}
 _POINTER = {"click", "double_click", "right_click"}
 _ARITHMETIC = re.compile(
@@ -181,6 +182,8 @@ def bind_actions(actions: list[dict], ctx: dict, scoped: bool, *, keypad: str = 
         if act in _POINTER or (act == "type" and action.get("click_first", True)):
             if any(type(action.get(k)) is not int or not 0 <= action[k] <= 1000 for k in ("x", "y")):
                 continue
+        if ctx.get("platform") == "macOS":
+            action["_foreground_id"] = ctx.get("foreground_id", "0")
         bound.append(action)
         if act in ("open_app", "focus_window"):
             break

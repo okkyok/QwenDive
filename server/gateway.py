@@ -538,6 +538,7 @@ async def _plan_skydive_windows_batch(
     on_stream_text: Any = None,
     backend_url: str | None = None,
     qa_lane_mode: bool = False,
+    system_prompt: str | None = None,
 ) -> tuple[dict[str, Any] | None, float, str]:
     """Plan a desktop step using the current UI tree, screen and conversation context."""
     sw = int(win_ctx.get("screen_w", 2560))
@@ -566,7 +567,9 @@ async def _plan_skydive_windows_batch(
     use_plan = _should_use_planning_mode(user_text, step=int(actx.get("step", 1)))
     track = "plan" if use_plan else "fast"
 
-    if qa_lane_mode:
+    if system_prompt:
+        sys_prompt = system_prompt
+    elif qa_lane_mode:
         sys_prompt = SKYDIVE_SYSTEM_PARALLEL_QA
     else:
         sys_prompt = SKYDIVE_SYSTEM_ANNOTATE if annotate_only else SKYDIVE_SYSTEM_CONTROL
@@ -954,6 +957,12 @@ class NativeSkydiveSession:
         await self.send_json({"type": "state", "state": "interrupted", "caption": "已停止"})
         await self.lanes.notify()
 
+    async def plan_batch(self, **kwargs: Any) -> tuple[dict[str, Any] | None, float, str]:
+        """Every desktop plan and answer goes through here."""
+        if kwargs.get("qa_lane_mode") and self.annotate_only and kwargs["win_ctx"].get("platform") == "macOS":
+            kwargs["system_prompt"] = SKYDIVE_SYSTEM_ANNOTATE  # The answer prompt rules out circles.
+        return await _plan_skydive_windows_batch(**kwargs)
+
     async def run_turn(
         self,
         turn_id: int,
@@ -966,6 +975,7 @@ class NativeSkydiveSession:
         utt_id: str = "",
         voiceprint_zone: str = "owner",
         lane_id: str = "A0",
+        override_ctx: dict[str, Any] | None = None,
     ) -> None:
         """Autonomous long-horizon loop (up to 12 steps) with post-action fresh-frame sync, UIA, callouts & stuck recovery."""
         self.history = []
@@ -995,7 +1005,7 @@ class NativeSkydiveSession:
             if step == 1 and app and force_addressed and not override_frame_b64 and not self.annotate_only:
                 frame_b64, ctx = "", self.win_ctx
             elif step == 1 and override_frame_b64:
-                frame_b64, ctx = override_frame_b64, self.win_ctx
+                frame_b64, ctx = override_frame_b64, override_ctx or self.win_ctx
             elif text_only_mode:
                 frame_b64, ctx = "", self.win_ctx
             else:
@@ -1051,12 +1061,14 @@ class NativeSkydiveSession:
                 plan, plan_ms, track = direct, 0.0, "local"
             else:
                 for _ in range(2):
-                    plan, plan_ms, track = await _plan_skydive_windows_batch(
+                    plan, plan_ms, track = await self.plan_batch(
                         frame_b64=frame_b64, user_text=user_text, history=self.history, win_ctx=ctx,
                         annotate_only=self.annotate_only, addressee_ctx=actx,
                     )
                     if plan is not None or turn_id != self.turn_id or self.live_steering:
                         break
+                if direct:  # An embedded gateway can look again while it plans, and find another window.
+                    direct = local_step(user_text, ctx, launched, scoped)
                 if direct and plan and plan.get("addressed"):
                     direct["sensitive"] = bool(plan.get("sensitive"))
                     plan, track = direct, "local"
@@ -1357,7 +1369,7 @@ class NativeSkydiveSession:
             backend = _vllm_pool.acquire()
             self.lanes.update_status(lane.lane_id, "speculating", backend_url=backend)
             try:
-                plan, plan_ms, track = await _plan_skydive_windows_batch(
+                plan, plan_ms, track = await self.plan_batch(
                     frame_b64=frame_b64,
                     user_text=clean,
                     history=self.history,
@@ -1466,7 +1478,7 @@ class NativeSkydiveSession:
                     "proximity": "close",
                     "force_addressed": bool(item.get("force_addr") or self.listen_mode == "always" or override_frame_b64),
                 }
-                plan, plan_ms, track = await _plan_skydive_windows_batch(
+                plan, plan_ms, track = await self.plan_batch(
                     frame_b64=frame_b64,
                     user_text=user_text,
                     history=self.history,
@@ -1505,7 +1517,13 @@ class NativeSkydiveSession:
         body_txt = explain_txt if len(explain_txt) >= len(co_raw) else co_raw
         if not body_txt:
             body_txt = speak_txt
-        if _is_lazy_meta_text(body_txt):
+        marks = [a for a in actions if a.get("act") == "annotate" and {"x", "y"} <= a.keys()]
+        for a in marks:
+            await self.send_json({
+                "type": "annotate", "x": int(a["x"]), "y": int(a["y"]), "kind": "circle",
+                "label": str(a.get("label", ""))[:44], "duration_ms": 3800,
+            })
+        if not marks and _is_lazy_meta_text(body_txt):
             real_exp = await _generate_real_screen_explanation(frame_b64, user_text, str(ctx.get("foreground_title", "")))
             if real_exp:
                 body_txt = real_exp
@@ -1615,6 +1633,8 @@ class NativeSkydiveSession:
             "rms_peak": rms_peak,
             "force_addr": force_addr,
             "override_frame_b64": override_frame_b64,
+            # A marked picture can wait in the queue while another task changes windows.
+            "override_ctx": dict(self.win_ctx) if override_frame_b64 else None,
             "aed_tags": aed_tags,
             "memory_recent": memory_recent,
             "utt_id": utt_id,
@@ -1715,6 +1735,7 @@ class NativeSkydiveSession:
                     rms_peak=cur["rms_peak"], override_frame_b64=cur["override_frame_b64"],
                     aed_tags=cur["aed_tags"], memory_recent=cur["memory_recent"],
                     utt_id=cur["utt_id"], voiceprint_zone=cur["voiceprint_zone"], lane_id=lane.lane_id,
+                    override_ctx=cur["override_ctx"],
                 )
             except asyncio.CancelledError:
                 return
@@ -1787,7 +1808,7 @@ async def ws_skydive_native(ws: WebSocket):
         return
     await ws.accept()
     asr, tts = await asyncio.to_thread(_ensure_voice_models)
-    sess = NativeSkydiveSession(ws, asr, tts)
+    sess = getattr(app.state, "session_factory", NativeSkydiveSession)(ws, asr, tts)
     _native_sessions[sid] = sess
     await sess.send_json(
         {
@@ -1960,9 +1981,14 @@ async def ws_skydive_native(ws: WebSocket):
                 else:
                     await sess.send_json({"type": "state", "state": "listening", "caption": "就绪 · 直接说话或按住右Alt"})
             elif mtype == "text_input":
+                if data.get("win_ctx"):
+                    sess.win_ctx = data["win_ctx"]
                 ut = str(data.get("text", "")).strip()
                 if ut:
-                    await sess.dispatch_utterance(ut, asr_ms=0.0, force_direct=True)
+                    await sess.dispatch_utterance(
+                        ut, asr_ms=0.0, force_direct=True, override_frame_b64=data.get("draw_overlay_b64"),
+                        memory_recent=data.get("memory_recent"), utt_id=str(data.get("utt_id", "")),
+                    )
             elif mtype == "manual_barge_in":
                 await sess.trigger_barge_in("user_esc")
             elif mtype == "approval_decision":

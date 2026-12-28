@@ -5,6 +5,7 @@ import ntpath
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -17,6 +18,9 @@ else:
     from launch_intent import is_app_name
 
 
+_MENU = "应用程序文件夹" if sys.platform == "darwin" else "开始菜单"
+
+
 @dataclass(frozen=True)
 class LaunchResult:
     status: str
@@ -27,12 +31,12 @@ class LaunchResult:
     def message(self) -> str:
         if self.status == "ambiguous":
             if self.candidates == (self.name,):
-                return f"找到多个同名的{self.name}，请在开始菜单中选择。"
+                return f"找到多个同名的{self.name}，请在{_MENU}中选择。"
             return f"找到相似应用 {'、'.join(self.candidates)}。请说“打开”加完整名称。"
         return {
             "launched": f"已请求启动{self.name}。",
-            "not_found": f"开始菜单中没找到{self.name}。请核对应用名称。",
-            "unavailable": "暂时无法读取开始菜单，请稍后重试。",
+            "not_found": f"{_MENU}中没找到{self.name}。请核对应用名称。",
+            "unavailable": f"暂时无法读取{_MENU}，请稍后重试。",
             "blocked": "请只提供本机应用名称。",
             "failed": f"未能启动{self.name}，请检查应用是否仍可用。",
         }[self.status]
@@ -65,7 +69,21 @@ def _registered_app(name: str, app_id: str, package: str, target: str, args: str
     return None
 
 
+def _read_mac_apps() -> tuple[AppEntry, ...]:
+    if __package__:
+        from .mac_desktop import native
+    else:
+        from mac_desktop import native
+    # The Finder name follows the system language, so 计算器 and Calculator both match.
+    names = {(name.removesuffix(".app"), path) for shown, path in native("apps")
+             for name in (shown, os.path.basename(path))}
+    return tuple(AppEntry(name, path) for name, path in sorted(names)
+                 if is_app_name(name) and not _EXCLUDED_EXE.search(name))
+
+
 def _read_apps() -> tuple[AppEntry, ...]:
+    if sys.platform == "darwin":
+        return _read_mac_apps()
     import comtypes.client
 
     comtypes.CoInitialize()
@@ -150,7 +168,7 @@ class AppCatalog:
             return LaunchResult("not_found", name)
         app = next(iter(exact.values()))
         try:
-            if app.target.startswith("shell:AppsFolder\\"):
+            if app.target.startswith(("shell:AppsFolder\\", "/")):
                 os.startfile(app.target)
             else:
                 subprocess.Popen([app.target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

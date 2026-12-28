@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import threading
 import time
 from collections import deque
@@ -391,7 +392,8 @@ class LocalSileroVAD:
                 cfg.silero_vad.model = str(model_path)
                 cfg.silero_vad.threshold = threshold
                 cfg.silero_vad.min_silence_duration = 0.25
-                cfg.silero_vad.min_speech_duration = 0.14
+                # The Mac loop starts an utterance on this signal alone, and a quick 停 lasts about 180 ms.
+                cfg.silero_vad.min_speech_duration = 0.064 if sys.platform == "darwin" else 0.14
                 cfg.silero_vad.window_size = 512
                 cfg.sample_rate = sample_rate
                 cfg.num_threads = 1

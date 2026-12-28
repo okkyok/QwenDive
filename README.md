@@ -68,6 +68,19 @@ python scripts/download_models.py
 
 Click the tray icon to wake or sleep. Right-click for listening and approval settings. Press `Esc` to clear annotations or stop an action, or move the pointer to the top-left corner to stop.
 
+### macOS 14+ · Apple Silicon (experimental)
+
+```bash
+cp .env.example .env
+# In .env, replace YOUR_SERVER_HOST and set the same QWENDIVE_TOKEN
+pip install -r requirements-macos.txt
+python scripts/download_models.py
+bash macos/qt/build.sh --native-only
+python -m client.qwendive_app
+```
+
+The interface and voice flow match the Windows client. On first use, tick 仅画圈指路 (point only, no control) before waking it. See the [macOS guide](macos/qt/README.md) for permissions, differences and packaging.
+
 ## Acknowledgments
 
 Qwen · vLLM · XGrammar · sherpa-onnx · SenseVoice · Silero VAD · 3D-Speaker · OpenAI Skydive · MiniSkydive · OpenSkydive · FlashCUA · Agent S2 · StructAgent

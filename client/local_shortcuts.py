@@ -6,6 +6,7 @@ import ctypes.wintypes as wt
 import os
 import re
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -21,7 +22,13 @@ else:
         is_app_name, parse_launch_goal, parse_open_request, resolve_web_search, resolve_web_site,
     )
 
-user32 = ctypes.windll.user32
+if sys.platform == "darwin":
+    if __package__:
+        from . import mac_desktop as mac
+    else:
+        import mac_desktop as mac
+else:
+    user32 = ctypes.windll.user32
 ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
 
 INPUT_MOUSE = 0
@@ -124,6 +131,10 @@ def _hotkey(keys: list[str]) -> None:
 def _scroll(dy: int) -> None:
     inp = _INPUT(type=INPUT_MOUSE, union=_UNION(mi=_MOUSEINPUT(0, 0, ctypes.c_uint32(dy).value, MOUSEEVENTF_WHEEL, 0, 0)))
     user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(_INPUT))
+
+
+if sys.platform == "darwin":
+    FAST_APP_MAP, _tap_vk, _hotkey, _scroll = mac.FAST_APP_MAP, mac.tap_vk, mac.press_hotkey, mac.scroll
 
 
 def launch_known_app(spec: str) -> bool:

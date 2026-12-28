@@ -68,6 +68,19 @@ python scripts/download_models.py
 
 单击托盘图标唤醒或休眠，右键调整监听与审批设置。`Esc` 清除标注或急停，鼠标移至屏幕左上角也可急停。
 
+### macOS 14+ · Apple Silicon（实验性）
+
+```bash
+cp .env.example .env
+# 编辑 .env，替换 YOUR_SERVER_HOST 并填入相同的 QWENDIVE_TOKEN
+pip install -r requirements-macos.txt
+python scripts/download_models.py
+bash macos/qt/build.sh --native-only
+python -m client.qwendive_app
+```
+
+界面和语音流程与 Windows 版相同。首次使用先勾选「仅画圈指路」，再唤醒。权限、差异和打包方法见 [macOS 说明](macos/qt/README_zh.md)。
+
 ## 致谢
 
 Qwen · vLLM · XGrammar · sherpa-onnx · SenseVoice · Silero VAD · 3D-Speaker · OpenAI Skydive · MiniSkydive · OpenSkydive · FlashCUA · Agent S2 · StructAgent

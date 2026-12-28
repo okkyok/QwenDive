@@ -10,10 +10,18 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import threading
 import time
 import uuid
 from typing import Callable
+
+MAC_DIAGNOSTICS = {
+    "sw_vers": ["/usr/bin/sw_vers"],
+    "uname -m": ["/usr/bin/uname", "-m"],
+    "df -h": ["/bin/df", "-h"],
+    "uptime": ["/usr/bin/uptime"],
+}
 
 class BackgroundSubtaskRunner:
     def __init__(self, on_done_cb: Callable[[str, str, bool, str], None]):
@@ -23,6 +31,8 @@ class BackgroundSubtaskRunner:
         self._active: dict[str, subprocess.Popen] = {}
 
     def submit_shell(self, title: str, command: str, cwd: str | None = None, timeout_s: int = 35) -> str:
+        if sys.platform == "darwin" and command not in MAC_DIAGNOSTICS:
+            raise ValueError("Mac 后台任务只支持 sw_vers、uname -m、df -h 和 uptime")
         task_id = uuid.uuid4().hex[:8]
         t = threading.Thread(
             target=self._run_worker,
@@ -37,7 +47,7 @@ class BackgroundSubtaskRunner:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             proc = subprocess.Popen(
-                ["powershell", "-NoProfile", "-Command", command],
+                MAC_DIAGNOSTICS[command] if sys.platform == "darwin" else ["powershell", "-NoProfile", "-Command", command],
                 cwd=cwd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

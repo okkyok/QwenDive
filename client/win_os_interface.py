@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from typing import Any
@@ -94,6 +96,7 @@ def resolve_settings_uri(topic: str) -> str:
     key = re.sub(r"[\s_\-]+", "", (topic or "").strip().lower())
     if key.startswith("ms-settings:"):
         return topic.strip()
+    key = re.sub(r"(?:设置|settings?)$", "", key) or "设置"  # 蓝牙设置 also contains 设置, the home page.
     if key in SETTINGS_URI_MAP:
         return SETTINGS_URI_MAP[key]
     for k, uri in SETTINGS_URI_MAP.items():
@@ -103,6 +106,10 @@ def resolve_settings_uri(topic: str) -> str:
 
 
 def _set_clipboard_text(text: str) -> bool:
+    if sys.platform == "darwin":
+        # A failure raises. Pasting after one would insert whatever was copied before.
+        subprocess.run(["/usr/bin/pbcopy"], input=text.encode(), env={"LC_CTYPE": "UTF-8"}, check=True, timeout=3)
+        return True
     try:
         import win32clipboard
         import win32con
@@ -159,6 +166,10 @@ def _set_clipboard_text(text: str) -> bool:
 
 
 def _get_clipboard_text(max_chars: int = 800) -> str:
+    if sys.platform == "darwin":
+        data = subprocess.run(["/usr/bin/pbpaste"], capture_output=True, env={"LC_CTYPE": "UTF-8"},
+                              check=True, timeout=3).stdout
+        return data.decode("utf-8", "replace")[:max_chars]
     try:
         import win32clipboard
         import win32con
